@@ -1,0 +1,392 @@
+import React, { useState } from 'react';
+import {
+  Home,
+  Compass,
+  Award,
+  Ticket,
+  Gift,
+  Wallet,
+  Users,
+  Mail,
+  Gamepad2,
+  Trophy,
+  User,
+  Bell,
+  Settings,
+  Shield,
+  Palette,
+  Menu,
+  X,
+  Heart,
+  Sun,
+  Moon,
+  Trees,
+  PanelLeftClose,
+  PanelLeftOpen,
+} from 'lucide-react';
+import { VexaProvider, useVexa } from './context/VexaContext';
+import { ChristmasProvider, useChristmas } from './context/ChristmasContext';
+import { VexaLogo } from './components/VexaLogo';
+import { WelcomeGatePage } from './components/WelcomeGatePage';
+import { OnboardingModal } from './components/OnboardingModal';
+import { DashboardPage } from './components/DashboardPage';
+import { DiscoveryPage } from './components/DiscoveryPage';
+import { AwardsPage } from './components/AwardsPage';
+import { VotingPage } from './components/VotingPage';
+import { MissionsPage, WalletPage } from './components/MissionsWalletPages';
+import { CommunitiesPage } from './components/CommunitiesPage';
+import { LettersPage } from './components/LettersPage';
+import { ArcadePage } from './components/ArcadePage';
+import { WinterPremierePage } from './components/WinterPremierePage';
+import { LeaderboardsPage } from './components/LeaderboardsPage';
+import {
+  NotificationsPage,
+  ProfilePage,
+  SettingsPage,
+} from './components/ProfileNotificationsPages';
+import { AdminPage, BrandKitPage } from './components/AdminBrandKitPage';
+import { NomineeModal } from './components/NomineeModal';
+import type { PageRoute } from './types/vexa';
+
+const NAV_ITEMS: Array<{ id: PageRoute; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'dashboard', label: 'Home', icon: Home },
+  { id: 'discover', label: 'Nominees (200)', icon: Compass },
+  { id: 'awards', label: 'Awards', icon: Award },
+  { id: 'vote', label: 'Vote', icon: Ticket },
+  { id: 'winter', label: 'Winter Premiere', icon: Trees },
+  { id: 'missions', label: 'Daily Missions', icon: Gift },
+  { id: 'wallet', label: 'Rewards Wallet', icon: Wallet },
+  { id: 'communities', label: 'Communities', icon: Users },
+  { id: 'letters', label: 'Letters', icon: Mail },
+  { id: 'arcade', label: 'VEXA Arcade', icon: Gamepad2 },
+  { id: 'leaderboards', label: 'Leaderboards', icon: Trophy },
+  { id: 'profile', label: 'Profile', icon: User },
+  { id: 'notifications', label: 'Notifications', icon: Bell },
+  { id: 'settings', label: 'Settings', icon: Settings },
+  { id: 'admin', label: 'Admin', icon: Shield },
+  { id: 'brand-kit', label: 'Brand Kit', icon: Palette },
+];
+
+const SnowOverlay: React.FC = () => {
+  const { christmasEnabled, snowEnabled } = useChristmas();
+  if (!christmasEnabled || !snowEnabled) return null;
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 z-30 overflow-hidden"
+    >
+      {Array.from({ length: 14 }, (_, i) => (
+        <span
+          key={i}
+          className="vexa-snowflake absolute top-0 text-[10px] text-[#EFD69F]/60 select-none"
+          style={{
+            left: `${(i * 7.4) % 97}%`,
+            ['--s-dur' as string]: `${11 + (i % 5) * 2.5}s`,
+            ['--s-delay' as string]: `${(i * 0.9) % 7}s`,
+            ['--s-drift' as string]: `${i % 2 === 0 ? 30 : -24}px`,
+          }}
+        >
+          ❄
+        </span>
+      ))}
+    </div>
+  );
+};
+
+const VexaShell: React.FC = () => {
+  const {
+    enteredGate,
+    route,
+    setRoute,
+    theme,
+    toggleTheme,
+    wallet,
+    unreadCount,
+    toasts,
+  } = useVexa();
+  const { christmasEnabled, dailyDecRemaining, dailyDecLimit } = useChristmas();
+
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileMenu, setMobileMenu] = useState(false);
+
+  if (!enteredGate) {
+    return (
+      <>
+        <WelcomeGatePage />
+        <ToastStack toasts={toasts} />
+      </>
+    );
+  }
+
+  const totalTickets =
+    wallet.freeTickets + wallet.purchasedTickets + wallet.subscriberAllowance;
+
+  const renderPage = () => {
+    switch (route) {
+      case 'dashboard':
+        return <DashboardPage />;
+      case 'discover':
+        return <DiscoveryPage />;
+      case 'awards':
+        return <AwardsPage />;
+      case 'vote':
+        return <VotingPage />;
+      case 'winter':
+        return <WinterPremierePage />;
+      case 'missions':
+        return <MissionsPage />;
+      case 'wallet':
+        return <WalletPage />;
+      case 'communities':
+        return <CommunitiesPage />;
+      case 'letters':
+        return <LettersPage />;
+      case 'arcade':
+        return <ArcadePage />;
+      case 'leaderboards':
+        return <LeaderboardsPage />;
+      case 'profile':
+        return <ProfilePage />;
+      case 'notifications':
+        return <NotificationsPage />;
+      case 'settings':
+        return <SettingsPage />;
+      case 'admin':
+        return <AdminPage />;
+      case 'brand-kit':
+        return <BrandKitPage />;
+      default:
+        return <DashboardPage />;
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex bg-[var(--vexa-bg)] text-[var(--vexa-text)] relative">
+      <SnowOverlay />
+
+      {/* Desktop Collapsible Sidebar */}
+      <aside
+        className={`hidden lg:flex flex-col shrink-0 sticky top-0 h-screen border-r border-[var(--vexa-border)] bg-[var(--vexa-bg-elevated)] z-40 transition-all duration-200 ${
+          collapsed ? 'w-[72px]' : 'w-[244px]'
+        }`}
+      >
+        <div className="h-16 px-4 flex items-center justify-between border-b border-[var(--vexa-border)]">
+          {!collapsed && <VexaLogo size="sm" />}
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg vexa-text-muted hover:text-[var(--vexa-text)] cursor-pointer mx-auto"
+          >
+            {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+          </button>
+        </div>
+
+        <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-0.5">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive = route === item.id;
+            const isWinter = item.id === 'winter';
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setRoute(item.id)}
+                title={collapsed ? item.label : undefined}
+                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  isActive
+                    ? isWinter && christmasEnabled
+                      ? 'bg-[#174C3A] text-[#EFD69F] border border-[#D9B978]/45'
+                      : 'bg-[#D9B978]/18 text-[#D9B978] border border-[#D9B978]/35'
+                    : 'vexa-text-muted hover:bg-[var(--vexa-surface)] hover:text-[var(--vexa-text)] border border-transparent'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {!collapsed && (
+                  <span className="truncate flex-1 text-left">{item.label}</span>
+                )}
+                {!collapsed && item.id === 'notifications' && unreadCount > 0 && (
+                  <span className="font-mono text-[10px] font-semibold text-[#E88DAF] tabular-nums">
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      </aside>
+
+      {/* Main Column */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top Floating Rewards & Utility Bar */}
+        <header className="sticky top-0 z-30 h-16 border-b border-[var(--vexa-border)] bg-[var(--vexa-glass)] backdrop-blur-md">
+          <div className="h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 lg:hidden">
+              <button
+                type="button"
+                onClick={() => setMobileMenu(true)}
+                aria-label="Open menu"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--vexa-border)] cursor-pointer"
+              >
+                <Menu className="h-4 w-4" />
+              </button>
+              <VexaLogo size="sm" />
+            </div>
+
+            <div className="hidden lg:flex items-center gap-2 text-xs vexa-text-muted">
+              <span className="font-display text-lg font-semibold text-[var(--vexa-text)]">
+                {NAV_ITEMS.find((n) => n.id === route)?.label || 'VEXA'}
+              </span>
+              {christmasEnabled && (
+                <>
+                  <span>·</span>
+                  <button
+                    type="button"
+                    onClick={() => setRoute('winter')}
+                    className="text-[#D9B978] hover:underline cursor-pointer"
+                  >
+                    Winter Premiere
+                  </button>
+                </>
+              )}
+            </div>
+
+            {/* Floating Wallet Readout */}
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => setRoute('wallet')}
+                className="inline-flex h-9 items-center gap-3 rounded-lg border border-[var(--vexa-border)] bg-[var(--vexa-bg-elevated)] px-3 text-xs font-mono tabular-nums hover:border-[#D9B978]/50 transition-colors cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1 text-[#E88DAF]">
+                  <Heart className="h-3.5 w-3.5" aria-hidden="true" />
+                  {wallet.hearts}
+                </span>
+                <span className="inline-flex items-center gap-1 text-[#D9B978]">
+                  <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
+                  {totalTickets}
+                </span>
+                {christmasEnabled && (
+                  <span className="hidden sm:inline text-[#B98AE8]">
+                    {dailyDecRemaining}/{dailyDecLimit} 🎄
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label="Toggle light or dark theme"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--vexa-border)] hover:border-[#D9B978]/50 cursor-pointer"
+              >
+                {theme === 'dark' ? (
+                  <Sun className="h-4 w-4 text-[#D9B978]" />
+                ) : (
+                  <Moon className="h-4 w-4 text-[#7C4CB4]" />
+                )}
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Page Body */}
+        <main className="flex-1 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-8">
+          {renderPage()}
+        </main>
+
+        <footer className="border-t border-[var(--vexa-border)] py-6 px-4 sm:px-6 lg:px-8 text-xs vexa-text-muted flex flex-col sm:flex-row items-center justify-between gap-2">
+          <span>VEXA — Where fandom becomes legacy.</span>
+          <span>Thailand · South Korea · China/Taiwan · Japan · Philippines · Indonesia</span>
+        </footer>
+      </div>
+
+      {/* Mobile Navigation Drawer */}
+      {mobileMenu && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden bg-[#0D0914]/80 backdrop-blur-sm flex"
+          onClick={() => setMobileMenu(false)}
+        >
+          <aside
+            className="w-64 max-w-[82vw] bg-[var(--vexa-bg-elevated)] h-full border-r border-[var(--vexa-border)] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="h-16 px-4 flex items-center justify-between border-b border-[var(--vexa-border)]">
+              <VexaLogo size="sm" />
+              <button
+                type="button"
+                onClick={() => setMobileMenu(false)}
+                aria-label="Close menu"
+                className="h-8 w-8 flex items-center justify-center cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <nav className="flex-1 overflow-y-auto p-3 space-y-0.5">
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setRoute(item.id);
+                      setMobileMenu(false);
+                    }}
+                    className={`w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-xs font-medium cursor-pointer ${
+                      route === item.id
+                        ? 'bg-[#D9B978]/18 text-[#D9B978]'
+                        : 'vexa-text-muted hover:bg-[var(--vexa-surface)]'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
+        </div>
+      )}
+
+      <OnboardingModal />
+      <NomineeModal />
+      <ToastStack toasts={toasts} />
+    </div>
+  );
+};
+
+const ToastStack: React.FC<{
+  toasts: Array<{ id: number; message: string; tone: 'gold' | 'orchid' | 'rose' | 'neutral' }>;
+}> = ({ toasts }) => (
+  <div
+    aria-live="polite"
+    className="pointer-events-none fixed bottom-5 right-5 z-[60] flex flex-col items-end gap-2 max-w-[360px]"
+  >
+    {toasts.map((t) => (
+      <div
+        key={t.id}
+        className={`vexa-toast-in pointer-events-auto rounded-xl border px-4 py-2.5 text-xs font-medium shadow-xl backdrop-blur-md ${
+          t.tone === 'gold'
+            ? 'border-[#D9B978]/55 bg-[#21182C]/95 text-[#EFD69F]'
+            : t.tone === 'orchid'
+              ? 'border-[#B98AE8]/55 bg-[#21182C]/95 text-[#DFC4FA]'
+              : t.tone === 'rose'
+                ? 'border-[#E88DAF]/55 bg-[#2A1624]/95 text-[#FBD3E2]'
+                : 'border-[var(--vexa-border)] bg-[#1C1426]/95 text-[#F1EAF3]'
+        }`}
+      >
+        {t.message}
+      </div>
+    ))}
+  </div>
+);
+
+export default function App() {
+  return (
+    <VexaProvider>
+      <ChristmasProvider>
+        <VexaShell />
+      </ChristmasProvider>
+    </VexaProvider>
+  );
+}

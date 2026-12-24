@@ -1,0 +1,174 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared hardened primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email == 'divyaam2008@gmail.com' && request.auth.token.email_verified == true)
+      );
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidProfile(data) {
+      return (
+        data.keys().hasAll([
+          'uid',
+          'displayName',
+          'email',
+          'country',
+          'role',
+          'freeTickets',
+          'hearts',
+          'puffs',
+          'xp',
+          'welcomeGrantClaimed',
+          'isSubscriber',
+          'authProvider',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'photoUrl',
+          'country',
+          'dateOfBirth',
+          'isMinor',
+          'role',
+          'freeTickets',
+          'hearts',
+          'puffs',
+          'xp',
+          'welcomeGrantClaimed',
+          'isSubscriber',
+          'bio',
+          'username',
+          'favoriteArtistId',
+          'authProvider',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        isValidOptionalString(data, 'photoUrl', 500) &&
+        data.country is string && data.country.size() >= 1 && data.country.size() <= 60 &&
+        isValidOptionalString(data, 'dateOfBirth', 20) &&
+        (!('isMinor' in data) || data.isMinor is bool) &&
+        (data.role == 'member' || data.role == 'admin') &&
+        data.freeTickets is number && data.freeTickets >= 0 && data.freeTickets <= 1000000 &&
+        data.hearts is number && data.hearts >= 0 && data.hearts <= 1000000 &&
+        data.puffs is number && data.puffs >= 0 && data.puffs <= 1000000 &&
+        data.xp is number && data.xp >= 0 && data.xp <= 10000000 &&
+        data.welcomeGrantClaimed is bool &&
+        data.isSubscriber is bool &&
+        isValidOptionalString(data, 'bio', 400) &&
+        (!('username' in data) || (data.username is string && (data.username.size() == 0 || (data.username.size() >= 3 && data.username.size() <= 24 && data.username.matches('^[a-zA-Z0-9_.]+$'))))) &&
+        isValidOptionalString(data, 'favoriteArtistId', 80) &&
+        (data.authProvider == 'google' || data.authProvider == 'password') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp
+      );
+    }
+
+    // ---- Connectivity probe (read-only) ----
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // ---- Trusted admin markers (server/console managed only) ----
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list, create, update, delete: if false;
+    }
+
+    // ---- User Profiles (PII strictly restricted to owner or verified admin) ----
+    match /profiles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      // First-login profile creation grants EXACTLY 10 Welcome Tickets, 15 Hearts, 3 Puffs
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && (incoming().authProvider == 'password' || request.auth.token.email_verified == true)
+        && incoming().role == 'member'
+        && incoming().freeTickets == 10
+        && incoming().hearts == 15
+        && incoming().puffs == 3
+        && incoming().xp == 0
+        && incoming().welcomeGrantClaimed == true
+        && incoming().isSubscriber == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      // Action-based update pattern preventing privilege/balance tampering
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isOwner(userId)
+            && incoming().email == existing().email
+            && incoming().role == existing().role
+            && incoming().freeTickets == existing().freeTickets
+            && incoming().hearts == existing().hearts
+            && incoming().puffs == existing().puffs
+            && incoming().xp == existing().xp
+            && incoming().welcomeGrantClaimed == existing().welcomeGrantClaimed
+            && incoming().isSubscriber == existing().isSubscriber
+            && incoming().authProvider == existing().authProvider
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'username',
+              'favoriteArtistId',
+              'photoUrl',
+              'country',
+              'bio',
+              'dateOfBirth',
+              'isMinor',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+    }
+  }
+}

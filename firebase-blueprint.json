@@ -1,0 +1,174 @@
+{
+  "entities": {
+    "Profile": {
+      "title": "Profile",
+      "description": "Private member profile created on first Google or Email/Password sign-in with welcome reward balances (10 free tickets, 15 hearts, 3 puffs).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Authenticated user UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name shown in the app.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User email address (PII — restricted to owner and verified admin).",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional avatar URL from OAuth provider.",
+          "maxLength": 500
+        },
+        "country": {
+          "type": "string",
+          "description": "Member region selection.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "dateOfBirth": {
+          "type": "string",
+          "description": "ISO date of birth string for youth spending safeguard.",
+          "maxLength": 20
+        },
+        "isMinor": {
+          "type": "boolean",
+          "description": "True when age is under 18."
+        },
+        "role": {
+          "type": "string",
+          "description": "Role field locked to member on client create.",
+          "enum": ["member", "admin"]
+        },
+        "freeTickets": {
+          "type": "number",
+          "description": "Welcome free voting tickets balance (10 granted on first login)."
+        },
+        "hearts": {
+          "type": "number",
+          "description": "Community hearts balance (15 granted on first login)."
+        },
+        "puffs": {
+          "type": "number",
+          "description": "Puffs balance (3 granted on first login)."
+        },
+        "xp": {
+          "type": "number",
+          "description": "Member experience points."
+        },
+        "welcomeGrantClaimed": {
+          "type": "boolean",
+          "description": "Guard preventing duplicate welcome reward grants."
+        },
+        "isSubscriber": {
+          "type": "boolean",
+          "description": "Membership status flag."
+        },
+        "bio": {
+          "type": "string",
+          "description": "Optional member bio.",
+          "maxLength": 400
+        },
+        "username": {
+          "type": "string",
+          "description": "Optional user-chosen unique handle (3-24 letters, numbers, underscores, dots).",
+          "maxLength": 30
+        },
+        "favoriteArtistId": {
+          "type": "string",
+          "description": "Optional ID of the user's chosen favourite artist or couple.",
+          "maxLength": 80
+        },
+        "authProvider": {
+          "type": "string",
+          "description": "Authentication provider identifier.",
+          "enum": ["google", "password"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "country",
+        "role",
+        "freeTickets",
+        "hearts",
+        "puffs",
+        "xp",
+        "welcomeGrantClaimed",
+        "isSubscriber",
+        "authProvider",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted server-managed marker document granting admin role when present for a UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "grantedAt"]
+    },
+    "ConnectionCheck": {
+      "title": "ConnectionCheck",
+      "description": "Lightweight read-only document used for startup connectivity checks.",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "firestore": {
+    "/profiles/{userId}": {
+      "schema": {
+        "$ref": "#/entities/Profile"
+      },
+      "description": "Owner-isolated member profile with initial welcome reward balances (10 freeTickets, 15 hearts, 3 puffs)."
+    },
+    "/admins/{userId}": {
+      "schema": {
+        "$ref": "#/entities/AdminMarker"
+      },
+      "description": "Trusted admin lookup collection (read-only to client)."
+    },
+    "/test/connection": {
+      "schema": {
+        "$ref": "#/entities/ConnectionCheck"
+      },
+      "description": "Startup Firestore connectivity probe document."
+    }
+  }
+}

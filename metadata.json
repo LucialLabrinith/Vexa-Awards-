@@ -1,0 +1,6 @@
+{
+  "name": "VEXA Awards",
+  "description": "Fan-voted Asian pop, drama, and on-screen couples awards featuring 100 solo & group artists and 100 on-screen couples with automatic Wikipedia portrait hydration and community photo uploads.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
