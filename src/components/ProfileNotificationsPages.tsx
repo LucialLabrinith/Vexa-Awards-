@@ -26,6 +26,7 @@ export const ProfilePage: React.FC = () => {
     updateProfile,
     verifyMember,
     toggleSubscription,
+    openCheckout,
   } = useVexa();
   const { treeContributions, ownedPremiumIds, challengeEntries } = useChristmas();
   const [bioDraft, setBioDraft] = useState(user?.bio || '');
@@ -78,12 +79,12 @@ export const ProfilePage: React.FC = () => {
           )}
           <button
             type="button"
-            onClick={toggleSubscription}
+            onClick={() => (user?.isSubscriber ? toggleSubscription() : openCheckout('vip'))}
             className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#D9B978] px-4 text-xs font-semibold text-[#17121F] hover:bg-[#EFD69F] cursor-pointer"
           >
-            <Crown className="h-3.5 w-3.5" />
+            <Crown className="h-3.5 w-3.5" aria-hidden="true" />
             <span>
-              {user?.isSubscriber ? 'Cancel Patron ($10 Sandbox)' : 'Subscribe $10/mo (Sandbox)'}
+              {user?.isSubscriber ? 'Manage VIP Membership' : 'Upgrade to VIP ($10 / ₹850)'}
             </span>
           </button>
         </div>
@@ -195,9 +196,9 @@ export const ProfilePage: React.FC = () => {
           <div className="border-t border-[var(--vexa-border)] pt-4 space-y-1.5 text-xs vexa-text-muted">
             <p><strong className="text-[var(--vexa-text)]">Holiday Ornaments Owned:</strong> {ownedPremiumIds.length} premium demo items</p>
             <p><strong className="text-[var(--vexa-text)]">Challenge Entries Submitted:</strong> {myChallenge}</p>
-            <p><strong className="text-[var(--vexa-text)]">Subscription Status:</strong> {user?.isSubscriber ? `Active (Sandbox · Renews ${user.subscriberRenewal})` : 'Standard Free Account'}</p>
+            <p><strong className="text-[var(--vexa-text)]">Subscription Status:</strong> {user?.isSubscriber ? 'Active VEXA VIP Member' : 'Standard Free Account'}</p>
             <p className="text-[11px] pt-1">
-              Basic identity verification is always free. Real Stripe billing requires payment provider credentials.
+              Basic identity verification is always free. VEXA VIP Membership billing runs exclusively through Razorpay.
             </p>
           </div>
         </section>

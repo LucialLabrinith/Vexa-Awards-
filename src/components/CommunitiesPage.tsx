@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Users, Plus, Send, ShoppingBag, ShieldCheck, Calendar } from 'lucide-react';
+import { Users, Plus, Send, ShoppingBag, ShieldCheck, Calendar, Trees } from 'lucide-react';
 import { useVexa } from '../context/VexaContext';
 import { COUNTRY_FLAGS } from '../types/vexa';
 import { VexaCommunityEmblem } from './VexaLogo';
+import { ArtistTree3D } from './ArtistTree3D';
 
 export const CommunitiesPage: React.FC = () => {
   const {
@@ -13,17 +14,19 @@ export const CommunitiesPage: React.FC = () => {
     toggleJoinCommunity,
     createCommunity,
     postCommunityMessage,
-    contributePackage,
+    openCheckout,
+    openTreeForArtist,
     verifyMember,
   } = useVexa();
 
   const [tab, setTab] = useState<'hub' | 'store'>('hub');
+  const [communityView, setCommunityView] = useState<'feed' | 'tree'>('feed');
   const [selectedId, setSelectedId] = useState<string>(communities[0]?.id || '');
   const [draftPost, setDraftPost] = useState('');
   const [showCreate, setShowCreate] = useState(false);
 
   const [newName, setNewName] = useState('');
-  const [newArtistId, setNewArtistId] = useState('couple-3');
+  const [newArtistId, setNewArtistId] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [newAccent, setNewAccent] = useState<'gold' | 'orchid' | 'rose'>('rose');
 
@@ -31,9 +34,10 @@ export const CommunitiesPage: React.FC = () => {
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName.trim() || !newDesc.trim()) return;
+    if (!newName.trim() || !newDesc.trim() || !newArtistId) return;
     if (createCommunity({ name: newName, artistId: newArtistId, description: newDesc, accent: newAccent })) {
       setNewName('');
+      setNewArtistId('');
       setNewDesc('');
       setShowCreate(false);
     }
@@ -92,7 +96,7 @@ export const CommunitiesPage: React.FC = () => {
           <div className="vexa-panel rounded-xl p-4 text-xs vexa-text-muted flex items-center gap-2">
             <ShoppingBag className="h-4 w-4 text-[#D9B978] shrink-0" aria-hidden="true" />
             <span>
-              Transparent group packages show exact recipient caps and reward rules before any contribution. Sandbox pledge mode is active (no real payment processed).
+              Transparent group packages show exact recipient caps and reward rules before any contribution. Group Boost and Billboard Pledges run exclusively through Razorpay (minimum ₹425 / $5).
             </span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
@@ -130,10 +134,10 @@ export const CommunitiesPage: React.FC = () => {
                   </div>
                   <button
                     type="button"
-                    onClick={() => contributePackage(pkg.id, 5)}
+                    onClick={() => openCheckout('billboard_boost')}
                     className="h-10 w-full rounded-lg bg-[#D9B978] text-[#17121F] text-xs font-semibold hover:bg-[#EFD69F] cursor-pointer"
                   >
-                    Contribute $5 (Sandbox)
+                    Pledge via Razorpay (₹425+ / $5+)
                   </button>
                 </article>
               );
@@ -198,6 +202,53 @@ export const CommunitiesPage: React.FC = () => {
                 </button>
               </div>
 
+              {/* Feed vs Artist 3D Wishing Tree switcher */}
+              <div className="flex flex-wrap items-center gap-2 border-b border-[var(--vexa-border)] pb-3">
+                <button
+                  type="button"
+                  onClick={() => setCommunityView('feed')}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold cursor-pointer ${
+                    communityView === 'feed'
+                      ? 'bg-[#E88DAF] text-[#17121F]'
+                      : 'border border-[var(--vexa-border)] vexa-text-muted hover:text-[var(--vexa-text)]'
+                  }`}
+                >
+                  <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Community Feed</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCommunityView('tree')}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold cursor-pointer ${
+                    communityView === 'tree'
+                      ? 'bg-[#D9B978] text-[#17121F]'
+                      : 'border border-[var(--vexa-border)] vexa-text-muted hover:text-[var(--vexa-text)]'
+                  }`}
+                >
+                  <Trees className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{active.artistName}&apos;s 3D Tree</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openTreeForArtist(active.artistId)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#16A34A]/65 bg-[#174C3A]/85 px-3.5 text-xs font-semibold text-[#EFD69F] hover:bg-[#1D5E46] hover:border-[#4ADE80] cursor-pointer"
+                >
+                  <span aria-hidden="true">🎄</span>
+                  <span>Decorate Full-Screen 3D Tree</span>
+                </button>
+              </div>
+
+              {communityView === 'tree' ? (() => {
+                const targetArtist = artists.find((a) => a.id === active.artistId);
+                return targetArtist ? (
+                  <ArtistTree3D artist={targetArtist} compact />
+                ) : (
+                  <p className="text-xs vexa-text-muted py-6">
+                    Select an artist linked to this community to open their 3D Wishing Tree.
+                  </p>
+                );
+              })() : (
+              <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <div className="rounded-xl bg-[var(--vexa-surface)] p-3.5">
                   <p className="text-[#D9B978] font-medium">Pinned Announcement</p>
@@ -249,6 +300,8 @@ export const CommunitiesPage: React.FC = () => {
                   </div>
                 ))}
               </div>
+              </>
+              )}
             </div>
           )}
         </div>
@@ -289,10 +342,12 @@ export const CommunitiesPage: React.FC = () => {
               className="h-10 w-full rounded-lg border border-[var(--vexa-border)] bg-[var(--vexa-surface)] px-3 text-sm"
             />
             <select
+              required
               value={newArtistId}
               onChange={(e) => setNewArtistId(e.target.value)}
               className="h-10 w-full rounded-lg border border-[var(--vexa-border)] bg-[var(--vexa-surface)] px-3 text-sm"
             >
+              <option value="">Choose a nominee…</option>
               {artists.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name} ({a.country})

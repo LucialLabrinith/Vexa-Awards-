@@ -149,6 +149,113 @@
           "type": "boolean"
         }
       }
+    },
+    "Letter": {
+      "title": "Letter",
+      "description": "Fan letter permanently linked to a recipientId (artist/group/couple). Immutable recipientId and authorId after submission; private letters strictly owner/admin only.",
+      "type": "object",
+      "properties": {
+        "letterId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "stationeryId": { "type": "string", "maxLength": 80 },
+        "envelopeId": { "type": "string", "maxLength": 80 },
+        "waxSealId": { "type": "string", "maxLength": 80 },
+        "privacyMode": { "type": "string", "enum": ["public", "anonymous", "private"] },
+        "status": {
+          "type": "string",
+          "enum": ["Draft", "Submitted", "Pending moderation", "Approved", "Rejected", "Removed"]
+        },
+        "contributorName": { "type": "string", "maxLength": 80 },
+        "showName": { "type": "boolean" },
+        "showLocation": { "type": "boolean" },
+        "city": { "type": "string", "maxLength": 60 },
+        "countryLabel": { "type": "string", "maxLength": 60 },
+        "isLocked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["letterId", "recipientId", "authorId", "title", "body", "privacyMode", "status", "isLocked", "createdAt", "updatedAt"]
+    },
+    "LetterReport": {
+      "title": "LetterReport",
+      "description": "User-submitted report flagging a public letter for moderator review.",
+      "type": "object",
+      "properties": {
+        "letterId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 240 },
+        "status": { "type": "string", "enum": ["Open", "Reviewed", "Dismissed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["letterId", "reporterId", "reason", "status", "createdAt"]
+    },
+    "LetterModerationLog": {
+      "title": "LetterModerationLog",
+      "description": "Append-only moderation history audit entry.",
+      "type": "object",
+      "properties": {
+        "letterId": { "type": "string" },
+        "action": { "type": "string" },
+        "reason": { "type": "string", "maxLength": 240 },
+        "moderatorId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["letterId", "action", "moderatorId", "createdAt"]
+    },
+    "PaymentConfig": {
+      "title": "PaymentConfig",
+      "description": "Non-secret payment provider configuration and Letter Reveal Day setting.",
+      "type": "object",
+      "properties": {
+        "provider": { "type": "string" },
+        "letterRevealDate": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["provider", "letterRevealDate"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Digital product catalog entry with server-validated prices and currencies.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "active": { "type": "boolean" },
+        "reusable": { "type": "boolean" }
+      },
+      "required": ["productId", "name", "category", "active"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Server-managed universal payment transaction record (owner/admin read only).",
+      "type": "object",
+      "properties": {
+        "transactionId": { "type": "string" },
+        "userId": { "type": "string" },
+        "productId": { "type": "string" },
+        "amount": { "type": "number" },
+        "currency": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["Initiated", "Pending", "Successful", "Failed", "Cancelled", "Refund pending", "Refunded"]
+        }
+      },
+      "required": ["transactionId", "userId", "productId", "amount", "currency", "status"]
+    },
+    "WebhookLog": {
+      "title": "WebhookLog",
+      "description": "Server-only verified webhook audit log (admin read only).",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string" },
+        "verified": { "type": "boolean" },
+        "duplicate": { "type": "boolean" }
+      }
     }
   },
   "firestore": {
@@ -169,6 +276,34 @@
         "$ref": "#/entities/ConnectionCheck"
       },
       "description": "Startup Firestore connectivity probe document."
+    },
+    "/letters/{letterId}": {
+      "schema": { "$ref": "#/entities/Letter" },
+      "description": "Fan letters with immutable recipientId/authorId after submission and strict privacy isolation."
+    },
+    "/letterReports/{reportId}": {
+      "schema": { "$ref": "#/entities/LetterReport" },
+      "description": "Moderation reports for public letters."
+    },
+    "/letterModerationLogs/{logId}": {
+      "schema": { "$ref": "#/entities/LetterModerationLog" },
+      "description": "Append-only letter moderation audit logs."
+    },
+    "/paymentConfig/{configId}": {
+      "schema": { "$ref": "#/entities/PaymentConfig" },
+      "description": "Public non-secret payment provider configuration and Letter Reveal Day."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Digital product catalog readable publicly, writable by admin only."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Server-authoritative payment transaction ledger (client writes denied)."
+    },
+    "/webhookLogs/{logId}": {
+      "schema": { "$ref": "#/entities/WebhookLog" },
+      "description": "Server-only payment webhook verification logs (admin read only)."
     }
   }
 }

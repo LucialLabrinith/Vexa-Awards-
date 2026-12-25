@@ -109,9 +109,9 @@ export const AddArtistModal: React.FC<AddArtistModalProps> = ({
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Fan-Added Nominee</span>
             </p>
-            <h2 className="mt-1 font-display text-3xl font-semibold">Add Your Own Artist</h2>
+            <h2 className="mt-1 font-display text-3xl font-semibold">Add Any Artist, Group, or Couple</h2>
             <p className="mt-1 text-xs vexa-text-muted">
-              Immediately available across Discovery, Voting, Tree Decorator, Communities &amp; Letters.
+              100% FREE (<strong>0 ❤️ Hearts</strong>) — add any missing Asian solo artist, K-pop group, or couple in 10 seconds with an instant dedicated 3D Wishing Tree!
             </p>
           </div>
           <button

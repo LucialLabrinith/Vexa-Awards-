@@ -1,9 +1,12 @@
-import React, { useMemo, useState } from 'react';
-import { Ticket, ShieldCheck, Zap, Clock, CheckCircle2 } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { ShieldCheck, Zap, Clock, CheckCircle2, Share2, Plus, Search } from 'lucide-react';
 import { useVexa } from '../context/VexaContext';
 import { SPECIAL_EVENT } from '../data/platformData';
-import { COUNTRY_FLAGS } from '../types/vexa';
-import { FandomClashCard } from './FandomClashCard';
+import { COUNTRY_FLAGS, type VexaCountry } from '../types/vexa';
+import { NomineeCard } from './NomineeCard';
+import { FramedVoteButton } from './FramedVoteButton';
+import { NomineeSharePosterModal } from './NomineeSharePoster';
+import { AddArtistModal } from './AddArtistModal';
 
 export const VotingPage: React.FC = () => {
   const {
@@ -14,28 +17,39 @@ export const VotingPage: React.FC = () => {
     castVote,
     voteHistory,
     specialEventVotes,
-    purchaseSandboxTickets,
+    openCheckout,
     user,
     grantPromoVotesToSpecialWinner,
+    setRoute,
+    setSelectedArtistId,
+    hydrateArtist,
+    handleImageError,
+    requestPhotoUpload,
   } = useVexa();
+  const boothRef = useRef<HTMLDivElement>(null);
 
   const [mode, setMode] = useState<'standard' | 'special'>('standard');
   const activeCategories = categories.filter((c) => c.campaignStatus === 'Active');
   const [catId, setCatId] = useState<string>(
     activeCategoryFilter && activeCategories.some((c) => c.id === activeCategoryFilter)
       ? activeCategoryFilter
-      : activeCategories[0]?.id || 'fav-couple'
+      : ''
   );
-  const [artistId, setArtistId] = useState<string>('couple-3');
-  const [ticketType, setTicketType] = useState<'free' | 'purchased' | 'subscriber' | 'promo'>('free');
+  const [artistId, setArtistId] = useState<string>('');
+  const [ticketType, setTicketType] = useState<'hearts' | 'free' | 'purchased' | 'subscriber' | 'promo'>('hearts');
   const [qty, setQty] = useState<number>(1);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [sharePosterArtistId, setSharePosterArtistId] = useState<string | null>(null);
+  const [showAddArtist, setShowAddArtist] = useState(false);
+  const [gallerySearch, setGallerySearch] = useState('');
+  const [galleryType, setGalleryType] = useState<'all' | 'solo' | 'groups' | 'couples'>('all');
+  const [galleryCountry, setGalleryCountry] = useState<'All' | VexaCountry>('All');
+  const galleryGridRef = useRef<HTMLDivElement>(null);
 
-  const currentCat = categories.find((c) => c.id === catId) || categories[0];
+  const currentCat = categories.find((c) => c.id === catId) || null;
 
   const eligibleNominees = useMemo(() => {
-    if (mode === 'special') return artists.slice(0, 60);
-    if (!currentCat) return artists;
+    if (mode === 'special' || !currentCat) return artists;
     if (currentCat.filter === 'couple') return artists.filter((a) => a.is_couple);
     if (currentCat.filter === 'group') return artists.filter((a) => a.is_group);
     if (currentCat.filter === 'actor')
@@ -47,10 +61,19 @@ export const VotingPage: React.FC = () => {
     return artists;
   }, [artists, currentCat, mode]);
 
-  const selectedArtist =
-    artists.find((a) => a.id === artistId) || eligibleNominees[0] || artists[0];
+  const groupedAllNominees = useMemo(() => {
+    const couples = artists.filter((a) => a.is_couple).sort((a, b) => a.name.localeCompare(b.name));
+    const groups = artists.filter((a) => a.is_group).sort((a, b) => a.name.localeCompare(b.name));
+    const solo = artists
+      .filter((a) => !a.is_couple && !a.is_group)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return { couples, groups, solo };
+  }, [artists]);
+
+  const selectedArtist = artistId ? artists.find((a) => a.id === artistId) || null : null;
 
   const balanceFor = (t: typeof ticketType) => {
+    if (t === 'hearts') return wallet.hearts;
     if (t === 'free') return wallet.freeTickets;
     if (t === 'purchased') return wallet.purchasedTickets;
     if (t === 'subscriber') return wallet.subscriberAllowance;
@@ -68,11 +91,76 @@ export const VotingPage: React.FC = () => {
       .slice(0, 10);
   }, [artists, specialEventVotes]);
 
+  // Track most recently voted artist order so recently voted artists rise to the very top
+  const recentVoteOrder = useMemo(() => {
+    const map = new Map<string, number>();
+    voteHistory.forEach((v, idx) => {
+      if (!map.has(v.artistId)) {
+        map.set(v.artistId, idx);
+      }
+    });
+    return map;
+  }, [voteHistory]);
+
+  const filteredAllNominees = useMemo(() => {
+    const q = gallerySearch.trim().toLowerCase();
+    const list = artists.filter((a) => {
+      if (galleryType === 'couples' && !a.is_couple) return false;
+      if (galleryType === 'groups' && !a.is_group) return false;
+      if (galleryType === 'solo' && (a.is_couple || a.is_group)) return false;
+      if (galleryCountry !== 'All' && a.country !== galleryCountry) return false;
+      if (q) {
+        const matchName = a.name.toLowerCase().includes(q);
+        const matchCountry = a.country.toLowerCase().includes(q);
+        const matchCat = a.category.toLowerCase().includes(q);
+        const matchPartner = a.partners?.some((p) => p.toLowerCase().includes(q));
+        if (!matchName && !matchCountry && !matchCat && !matchPartner) return false;
+      }
+      return true;
+    });
+
+    return [...list].sort((a, b) => {
+      const aRecent = recentVoteOrder.has(a.id) ? recentVoteOrder.get(a.id)! : Infinity;
+      const bRecent = recentVoteOrder.has(b.id) ? recentVoteOrder.get(b.id)! : Infinity;
+      if (aRecent !== bRecent) return aRecent - bRecent;
+      const aVotes = a.free_votes + a.paid_votes + (a.subscriber_votes ?? 0);
+      const bVotes = b.free_votes + b.paid_votes + (b.subscriber_votes ?? 0);
+      if (bVotes !== aVotes) return bVotes - aVotes;
+      return a.name.localeCompare(b.name);
+    });
+  }, [artists, galleryCountry, gallerySearch, galleryType, recentVoteOrder]);
+
+  const handleQuickVoteNominee = (nomineeId: string) => {
+    const target = artists.find((a) => a.id === nomineeId);
+    if (!target) return;
+    setMode('standard');
+    const matchCat =
+      (target.is_couple && activeCategories.find((c) => c.filter === 'couple')) ||
+      (target.is_group && activeCategories.find((c) => c.filter === 'group')) ||
+      (/actress/i.test(target.category) && activeCategories.find((c) => c.filter === 'actress')) ||
+      (/actor/i.test(target.category) && activeCategories.find((c) => c.filter === 'actor')) ||
+      activeCategories.find((c) => c.filter === 'solo') ||
+      activeCategories.find((c) => c.filter === 'all') ||
+      activeCategories[0];
+    if (matchCat) {
+      setCatId(matchCat.id);
+    }
+    setArtistId(target.id);
+    setConfirmOpen(true);
+  };
+
+  const canCast =
+    Boolean(selectedArtist) &&
+    (mode === 'special' || Boolean(currentCat)) &&
+    balanceFor(ticketType) >= qty;
+
   const handleConfirmVote = () => {
+    if (!selectedArtist) return;
+    if (mode === 'standard' && !currentCat) return;
     const ok = castVote({
       artistId: selectedArtist.id,
-      categoryId: mode === 'special' ? SPECIAL_EVENT.id : currentCat.id,
-      categoryName: mode === 'special' ? SPECIAL_EVENT.title : currentCat.title,
+      categoryId: mode === 'special' ? SPECIAL_EVENT.id : currentCat!.id,
+      categoryName: mode === 'special' ? SPECIAL_EVENT.title : currentCat!.title,
       ticketType,
       amount: qty,
       isSpecialEvent: mode === 'special',
@@ -149,29 +237,24 @@ export const VotingPage: React.FC = () => {
         </section>
       )}
 
-      {/* 1v1 Fandom Clash: Default JoongDunk vs. PondPhuwin */}
-      <FandomClashCard />
-
       {/* Voting Form + Balances */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div ref={boothRef} className="grid grid-cols-1 lg:grid-cols-12 gap-6 scroll-mt-24">
         <div className="lg:col-span-7 vexa-panel rounded-2xl p-6 space-y-5">
           {mode === 'standard' && (
             <div>
               <label className="block text-xs font-medium vexa-text-muted mb-1.5">
-                Award category (30-day active campaign)
+                Award category (31-day active campaign)
               </label>
               <select
                 value={catId}
                 onChange={(e) => {
                   const next = e.target.value;
                   setCatId(next);
-                  const foundCat = categories.find((c) => c.id === next);
-                  if (foundCat?.filter === 'couple') setArtistId('couple-3');
-                  else if (foundCat?.filter === 'group') setArtistId('solo-97');
-                  else setArtistId('solo-43');
+                  setArtistId('');
                 }}
                 className="h-11 w-full rounded-lg border border-[var(--vexa-border)] bg-[var(--vexa-surface)] px-3 text-sm focus:border-[#D9B978] focus:outline-none"
               >
+                <option value="">Select a category…</option>
                 {activeCategories.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.title}
@@ -183,28 +266,58 @@ export const VotingPage: React.FC = () => {
 
           <div>
             <label className="block text-xs font-medium vexa-text-muted mb-1.5">
-              Select nominee
+              Select nominee ({eligibleNominees.length} available)
             </label>
             <select
-              value={selectedArtist?.id || ''}
+              value={artistId}
               onChange={(e) => setArtistId(e.target.value)}
               className="h-11 w-full rounded-lg border border-[var(--vexa-border)] bg-[var(--vexa-surface)] px-3 text-sm focus:border-[#D9B978] focus:outline-none"
             >
-              {eligibleNominees.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {COUNTRY_FLAGS[a.country]} {a.name} — {a.country} ({a.category})
-                </option>
-              ))}
+              <option value="">Select a nominee from all {artists.length}…</option>
+              {mode === 'special' || !currentCat ? (
+                <>
+                  <optgroup label={`Solo Artists (${groupedAllNominees.solo.length})`}>
+                    {groupedAllNominees.solo.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {COUNTRY_FLAGS[a.country]} {a.name} — {a.country} ({a.category})
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label={`Music Groups (${groupedAllNominees.groups.length})`}>
+                    {groupedAllNominees.groups.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {COUNTRY_FLAGS[a.country]} {a.name} — {a.country} ({a.category})
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label={`On-Screen Couples (${groupedAllNominees.couples.length})`}>
+                    {groupedAllNominees.couples.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {COUNTRY_FLAGS[a.country]} {a.name} — {a.country} ({a.category})
+                      </option>
+                    ))}
+                  </optgroup>
+                </>
+              ) : (
+                [...eligibleNominees]
+                  .sort((a, b) => a.name.localeCompare(b.name))
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {COUNTRY_FLAGS[a.country]} {a.name} — {a.country} ({a.category})
+                    </option>
+                  ))
+              )}
             </select>
           </div>
 
           <div>
             <p className="text-xs font-medium vexa-text-muted mb-2">
-              Ticket source (balances remain strictly separate)
+              Vote source · Hearts ARE votes (1 ❤️ = 1 Vote)
             </p>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
               {(
                 [
+                  { id: 'hearts', label: 'Hearts ❤️', bal: wallet.hearts, color: 'text-[#E88DAF]' },
                   { id: 'free', label: 'Free Tickets', bal: wallet.freeTickets, color: 'text-[#D9B978]' },
                   { id: 'purchased', label: 'Paid Tickets', bal: wallet.purchasedTickets, color: 'text-[#B98AE8]' },
                   { id: 'subscriber', label: 'Subscriber', bal: wallet.subscriberAllowance, color: 'text-[#E88DAF]' },
@@ -256,31 +369,61 @@ export const VotingPage: React.FC = () => {
               </div>
             </div>
 
-            <button
-              type="button"
+            <FramedVoteButton
+              variant="compact"
+              label="Vote"
+              subtitle={
+                selectedArtist
+                  ? `${qty} ${ticketType === 'hearts' ? '❤️' : 'ballot'}${qty > 1 ? 's' : ''} · ${selectedArtist.name}`
+                  : 'Select category & nominee'
+              }
               onClick={() => setConfirmOpen(true)}
-              disabled={balanceFor(ticketType) < qty}
-              className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#D9B978] px-6 text-sm font-semibold text-[#17121F] hover:bg-[#EFD69F] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
-            >
-              <Ticket className="h-4 w-4" aria-hidden="true" />
-              <span>Review &amp; Cast {qty} Vote{qty > 1 ? 's' : ''}</span>
-            </button>
+              disabled={!canCast}
+              className="sm:w-[260px]"
+            />
           </div>
 
-          <div className="rounded-xl bg-[var(--vexa-surface)] p-4 border border-[var(--vexa-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs">
-              <p className="font-semibold">Need more tickets? Proposed price: $1 per ticket</p>
-              <p className="vexa-text-muted mt-0.5">
-                Sandbox preview only — real payment provider credentials are required for live checkout.
-              </p>
-            </div>
+          {selectedArtist && (
             <button
               type="button"
-              onClick={() => purchaseSandboxTickets(3)}
-              className="h-9 rounded-lg border border-[#B98AE8]/50 px-3.5 text-xs font-semibold text-[#B98AE8] hover:bg-[#B98AE8] hover:text-[#17121F] cursor-pointer whitespace-nowrap shrink-0"
+              onClick={() => setSharePosterArtistId(selectedArtist.id)}
+              className="inline-flex h-10 w-full sm:w-auto items-center justify-center gap-2 rounded-xl border border-[#E88DAF]/55 bg-[#E88DAF]/12 px-4 text-xs font-semibold text-[#FBD3E2] hover:bg-[#E88DAF] hover:text-[#17121F] cursor-pointer"
             >
-              +3 Sandbox Tickets
+              <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Share {selectedArtist.name} Voting Poster on X (+Streak)</span>
             </button>
+          )}
+
+          <div className="rounded-xl bg-[var(--vexa-surface)] p-4 border border-[var(--vexa-border)] space-y-3">
+            <div className="text-xs">
+              <p className="font-semibold">Get Power Tickets via Razorpay</p>
+              <p className="vexa-text-muted mt-0.5">
+                Tickets credit straight to your VEXA wallet once our verified Razorpay webhook confirms payment.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => openCheckout('1_ticket')}
+                className="h-9 rounded-lg border border-[#B98AE8]/50 px-3.5 text-xs font-semibold text-[#B98AE8] hover:bg-[#B98AE8] hover:text-[#17121F] cursor-pointer whitespace-nowrap"
+              >
+                1 Ticket ($1 / ₹85)
+              </button>
+              <button
+                type="button"
+                onClick={() => openCheckout('6_tickets')}
+                className="h-9 rounded-lg bg-[#D9B978] px-3.5 text-xs font-semibold text-[#17121F] hover:bg-[#EFD69F] cursor-pointer whitespace-nowrap"
+              >
+                6 Tickets ($5 / ₹425)
+              </button>
+              <button
+                type="button"
+                onClick={() => openCheckout('35_tickets')}
+                className="h-9 rounded-lg border border-[#D9B978]/60 px-3.5 text-xs font-semibold text-[#D9B978] hover:bg-[#D9B978] hover:text-[#17121F] cursor-pointer whitespace-nowrap"
+              >
+                35 Tickets ($25 / ₹2,100)
+              </button>
+            </div>
           </div>
 
           <p className="flex items-start gap-2 text-xs vexa-text-muted">
@@ -343,6 +486,160 @@ export const VotingPage: React.FC = () => {
         </div>
       </div>
 
+      {/* ALL 202+ Nominees Visual Voting Grid — Image + Bold VOTE button directly below every artist */}
+      <section className="pt-4 space-y-5">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div>
+            <h2 className="font-display text-3xl font-semibold">
+              All {artists.length} Nominees — Tap <span className="text-[#D9B978]">VOTE</span> Below Any Portrait
+            </h2>
+            <p className="text-xs vexa-text-muted mt-1">
+              Most recently voted nominees appear at the top. Search or tap <strong className="text-[#D9B978]">VOTE</strong> directly below any portrait!
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowAddArtist(true)}
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[#B98AE8] px-4 text-xs font-semibold text-[#17121F] hover:opacity-90 cursor-pointer whitespace-nowrap shrink-0 shadow-lg"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>Add Asian Artist (Not Listed)</span>
+          </button>
+        </div>
+
+        {/* Search & Filters */}
+        <div className="vexa-panel rounded-2xl p-4 space-y-3">
+          <div className="flex flex-col sm:flex-row gap-3">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                galleryGridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+              className="flex flex-1 gap-2"
+            >
+              <div className="relative flex-1">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 vexa-text-muted"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={gallerySearch}
+                  onChange={(e) => setGallerySearch(e.target.value)}
+                  placeholder={`Search all ${artists.length} nominees by name, group, couple, or country…`}
+                  className="h-10 w-full rounded-lg border border-[var(--vexa-border)] bg-[var(--vexa-surface)] pl-9 pr-3 text-xs focus:border-[#D9B978] focus:outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#D9B978] px-4 text-xs font-bold text-[#17121F] hover:bg-[#EFD69F] cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Search</span>
+              </button>
+              {gallerySearch && (
+                <button
+                  type="button"
+                  onClick={() => setGallerySearch('')}
+                  className="h-10 rounded-lg border border-[var(--vexa-border)] px-3 text-xs font-medium vexa-text-muted hover:text-[var(--vexa-text)] cursor-pointer shrink-0"
+                >
+                  Clear
+                </button>
+              )}
+            </form>
+
+            <div className="inline-flex flex-wrap gap-1 rounded-lg bg-[var(--vexa-surface)] border border-[var(--vexa-border)] p-1">
+              {(
+                [
+                  { id: 'all', label: `All (${artists.length})` },
+                  { id: 'solo', label: 'Solo' },
+                  { id: 'groups', label: 'Groups' },
+                  { id: 'couples', label: 'Couples' },
+                ] as const
+              ).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setGalleryType(t.id)}
+                  className={`h-8 rounded-md px-3 text-xs font-semibold cursor-pointer ${
+                    galleryType === t.id
+                      ? 'bg-[#D9B978] text-[#17121F]'
+                      : 'vexa-text-muted hover:text-[var(--vexa-text)]'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                'All',
+                'Thailand',
+                'South Korea',
+                'China',
+                'Taiwan',
+                'Japan',
+                'Philippines',
+                'Indonesia',
+              ] as const
+            ).map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setGalleryCountry(c)}
+                className={`h-7 rounded-lg px-2.5 text-[11px] font-medium border cursor-pointer ${
+                  galleryCountry === c
+                    ? 'border-[#D9B978] bg-[#D9B978]/18 text-[#EFD69F]'
+                    : 'border-[var(--vexa-border)] vexa-text-muted hover:text-[var(--vexa-text)]'
+                }`}
+              >
+                {c === 'All' ? 'All Regions' : `${COUNTRY_FLAGS[c]} ${c}`}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {filteredAllNominees.length === 0 ? (
+          <div className="vexa-panel rounded-2xl p-8 text-center space-y-3">
+            <p className="text-sm vexa-text-muted">
+              No nominee matches &ldquo;{gallerySearch}&rdquo;. Is your artist Asian? Add them below and vote right away!
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowAddArtist(true)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#D9B978] px-5 text-xs font-semibold text-[#17121F] hover:bg-[#EFD69F] cursor-pointer"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Add Asian Artist &amp; Vote</span>
+            </button>
+          </div>
+        ) : (
+          <div ref={galleryGridRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 scroll-mt-24">
+            {filteredAllNominees.map((artist, idx) => (
+              <div key={artist.id} className="relative">
+                {recentVoteOrder.has(artist.id) && (
+                  <span className="pointer-events-none absolute top-2 left-2 z-20 rounded-md border border-[#D9B978]/75 bg-[#120C1A]/90 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#EFD69F] shadow">
+                    Recently Voted
+                  </span>
+                )}
+                <NomineeCard
+                  artist={artist}
+                  displayRank={idx + 1}
+                  onVisible={(id) => void hydrateArtist(id)}
+                  onQuickVote={() => handleQuickVoteNominee(artist.id)}
+                  onOpenDetail={(a) => setSelectedArtistId(a.id)}
+                  onRequestUpload={requestPhotoUpload}
+                  onImageError={handleImageError}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       {/* Confirmation Modal */}
       {confirmOpen && selectedArtist && (
         <div
@@ -367,7 +664,7 @@ export const VotingPage: React.FC = () => {
               <div className="flex justify-between">
                 <span className="vexa-text-muted">Campaign</span>
                 <span className="font-semibold">
-                  {mode === 'special' ? SPECIAL_EVENT.title : currentCat.title}
+                  {mode === 'special' ? SPECIAL_EVENT.title : currentCat?.title || 'Standard Campaign'}
                 </span>
               </div>
               <div className="flex justify-between">
@@ -400,6 +697,17 @@ export const VotingPage: React.FC = () => {
           </div>
         </div>
       )}
+      <NomineeSharePosterModal
+        artist={sharePosterArtistId ? artists.find((a) => a.id === sharePosterArtistId) || null : null}
+        onClose={() => setSharePosterArtistId(null)}
+      />
+      <AddArtistModal
+        open={showAddArtist}
+        onClose={() => setShowAddArtist(false)}
+        onAdded={(created) => {
+          handleQuickVoteNominee(created.id);
+        }}
+      />
     </div>
   );
 };

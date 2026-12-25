@@ -19,17 +19,21 @@ export interface SupabaseProfileRow {
   id: string;
   email: string;
   display_name: string;
+  username?: string | null;
   avatar_url?: string | null;
   country: string;
   date_of_birth?: string | null;
   is_minor: boolean;
   role: 'member' | 'admin';
-  free_tickets: number;
+  tickets?: number;
+  free_tickets?: number;
+  purchased_tickets?: number;
   hearts: number;
   puffs: number;
   xp: number;
   welcome_grant_claimed: boolean;
-  is_subscriber: boolean;
+  is_subscriber?: boolean;
+  is_vip?: boolean;
 }
 
 export async function signInWithSupabaseGoogle() {
@@ -116,7 +120,7 @@ export async function ensureSupabaseProfile(
     is_minor: Boolean(meta?.isMinor ?? userMeta.is_minor ?? false),
     role: 'member' as const,
     free_tickets: 10,
-    hearts: 15,
+    hearts: 10,
     puffs: 3,
     xp: 0,
     welcome_grant_claimed: true,
@@ -134,5 +138,50 @@ export async function ensureSupabaseProfile(
   return {
     profile: inserted as SupabaseProfileRow,
     isNew: true,
+  };
+}
+
+export async function fetchSupabaseProfile(userId: string): Promise<SupabaseProfileRow | null> {
+  if (!supabase || !userId || userId === 'guest-local') return null;
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (error) throw error;
+  return (data as SupabaseProfileRow) || null;
+}
+
+export function subscribeToSupabaseProfile(
+  userId: string,
+  onUpdate: (row: SupabaseProfileRow) => void
+): () => void {
+  if (!supabase || !userId || userId === 'guest-local') {
+    return () => {};
+  }
+
+  const client = supabase;
+  const channel = client
+    .channel(`profile-wallet-${userId}`)
+    .on(
+      'postgres_changes',
+      {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'profiles',
+        filter: `id=eq.${userId}`,
+      },
+      (payload) => {
+        if (payload.new && typeof payload.new === 'object') {
+          onUpdate(payload.new as SupabaseProfileRow);
+        }
+      }
+    )
+    .subscribe();
+
+  return () => {
+    void client.removeChannel(channel);
   };
 }

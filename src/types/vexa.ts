@@ -31,6 +31,8 @@ export type PageRoute =
   | 'letters'
   | 'arcade'
   | 'winter'
+  | 'tree'
+  | 'purchases'
   | 'leaderboards'
   | 'profile'
   | 'notifications'
@@ -127,7 +129,7 @@ export interface VoteRecord {
   artistName: string;
   categoryId: string;
   categoryName: string;
-  ticketType: 'free' | 'purchased' | 'subscriber' | 'promo';
+  ticketType: 'free' | 'purchased' | 'subscriber' | 'promo' | 'hearts';
   votes: number;
   isSpecialEvent?: boolean;
   createdAt: string;
@@ -190,9 +192,11 @@ export interface CommunityPackage {
 export type LetterStatus =
   | 'Draft'
   | 'Submitted'
+  | 'Pending moderation'
   | 'Under Review'
   | 'Approved'
   | 'Rejected'
+  | 'Removed'
   | 'Archived'
   | 'Delivered';
 
@@ -212,8 +216,178 @@ export interface StarLetter {
   status: LetterStatus;
   createdAt: string;
   authorName: string;
+  authorId?: string;
+  recipientIdImmutable?: boolean;
+  isLocked?: boolean;
+  stationeryId?: string;
+  envelopeId?: string;
+  waxSealId?: string;
+  city?: string;
+  countryLabel?: string;
+  showName?: boolean;
+  showLocation?: boolean;
+  submittedAt?: string;
+  withdrawnFromId?: string;
+  spamFlag?: boolean;
+  reportCount?: number;
   isOwn?: boolean;
   moderationNote?: string;
+}
+
+export interface LetterReport {
+  id: string;
+  letterId: string;
+  letterTitle: string;
+  artistName: string;
+  reason: string;
+  reportedBy: string;
+  status: 'Open' | 'Reviewed' | 'Dismissed';
+  createdAt: string;
+}
+
+export interface LetterModerationLog {
+  id: string;
+  letterId: string;
+  letterTitle: string;
+  artistName: string;
+  action: string;
+  reason: string;
+  moderator: string;
+  createdAt: string;
+}
+
+export interface StationeryOption {
+  id: string;
+  name: string;
+  theme: LetterTheme;
+  isPremium?: boolean;
+  productId?: string;
+  description: string;
+}
+
+export interface EnvelopeOption {
+  id: string;
+  name: string;
+  color: string;
+  border: string;
+  accent: string;
+}
+
+export interface WaxSealOption {
+  id: string;
+  name: string;
+  glyph: string;
+  color: string;
+}
+
+export const STATIONERY_CATALOG: StationeryOption[] = [
+  { id: 'stat-cream', name: 'Classic Cream Parchment', theme: 'cream', description: 'Always free timeless ivory paper.' },
+  { id: 'stat-orchid', name: 'Electric Orchid', theme: 'orchid', description: 'Always free lavender twilight paper.' },
+  { id: 'stat-rose', name: 'Rose Quartz', theme: 'rose', description: 'Always free blush linen paper.' },
+  { id: 'stat-obsidian', name: 'Obsidian Gold', theme: 'obsidian', description: 'Always free midnight plum paper.' },
+  { id: 'stat-christmas', name: 'Winter Ivory Festive', theme: 'christmas', description: 'Always free evergreen & red holiday card.' },
+  { id: 'stat-velvet', name: 'Velvet Holiday', theme: 'velvet', description: 'Always free deep velvet gala paper.' },
+  {
+    id: 'stat-gilded-winter',
+    name: 'Gilded Winter Foil',
+    theme: 'christmas',
+    isPremium: true,
+    productId: 'stat-gilded-winter',
+    description: 'Optional cosmetic foil finish. Zero delivery priority over free letters.',
+  },
+];
+
+export const ENVELOPE_CATALOG: EnvelopeOption[] = [
+  { id: 'env-champagne', name: 'Champagne Gold', color: '#332619', border: '#D9B978', accent: '#EFD69F' },
+  { id: 'env-evergreen', name: 'Evergreen Gala', color: '#143E30', border: '#D9B978', accent: '#EFD69F' },
+  { id: 'env-velvet', name: 'Velvet Crimson', color: '#4B1622', border: '#E88DAF', accent: '#F8D7E4' },
+  { id: 'env-plum', name: 'Midnight Plum', color: '#241831', border: '#B98AE8', accent: '#DFC4FA' },
+  { id: 'env-ivory', name: 'Winter Ivory', color: '#EFE7DC', border: '#B89452', accent: '#6E5221' },
+];
+
+export const WAX_SEAL_CATALOG: WaxSealOption[] = [
+  { id: 'seal-star', name: 'Gold Star', glyph: '★', color: '#B8893A' },
+  { id: 'seal-snow', name: 'Snowflake', glyph: '❄', color: '#5A7B91' },
+  { id: 'seal-heart', name: 'Velvet Heart', glyph: '♥', color: '#9D3448' },
+  { id: 'seal-orchid', name: 'Orchid Crest', glyph: '✦', color: '#7C4CB4' },
+  { id: 'seal-holly', name: 'Evergreen', glyph: '❖', color: '#174C3A' },
+];
+
+export type TransactionStatus =
+  | 'Initiated'
+  | 'Pending'
+  | 'Successful'
+  | 'Failed'
+  | 'Cancelled'
+  | 'Refund pending'
+  | 'Refunded';
+
+export type PaymentProductCategory =
+  | 'christmas-decoration'
+  | 'decoration-collection'
+  | 'letter-stationery'
+  | 'digital-feature';
+
+export interface PaymentProduct {
+  id: string;
+  name: string;
+  category: PaymentProductCategory;
+  description: string;
+  prices: Record<string, number>;
+  reusable: boolean;
+  active: boolean;
+  itemIds: string[];
+  note?: string;
+}
+
+export interface PaymentMarket {
+  code: string;
+  label: string;
+  currency: string;
+  methods: string[];
+  enabled: boolean;
+  note: string;
+}
+
+export interface PaymentTransaction {
+  id: string;
+  idempotencyKey: string;
+  userId: string;
+  userDisplayName: string;
+  productId: string;
+  productName: string;
+  productCategory: PaymentProductCategory;
+  itemIds: string[];
+  amount: number;
+  currency: string;
+  marketCode: string;
+  paymentMethod: string;
+  provider: string;
+  providerOrderId: string | null;
+  providerPaymentId: string | null;
+  providerMode: 'live' | 'test' | 'unconfigured';
+  status: TransactionStatus;
+  refundStatus: 'None' | 'Refund pending' | 'Refunded';
+  refundReason?: string;
+  tamperWarning?: string;
+  createdAt: string;
+  updatedAt: string;
+  statusHistory: Array<{ status: TransactionStatus; note: string; at: string }>;
+}
+
+export interface PaymentConfigResponse {
+  provider: string;
+  providerDisplayName: string;
+  configured: boolean;
+  webhookConfigured: boolean;
+  mode: 'live' | 'test' | 'unconfigured';
+  publicKeyId: string | null;
+  missingCredentials: string[];
+  supportedMarkets: PaymentMarket[];
+  products: PaymentProduct[];
+  letterRevealDate: string;
+  notice: string;
+  updatedAt: string;
 }
 
 export interface PendingPhotoSubmission {

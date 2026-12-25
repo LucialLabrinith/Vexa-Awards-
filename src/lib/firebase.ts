@@ -12,11 +12,15 @@ import {
 } from 'firebase/auth';
 import {
   getFirestore,
+  collection,
   doc,
   getDoc,
   getDocFromServer,
+  onSnapshot,
+  query,
   setDoc,
   updateDoc,
+  where,
   serverTimestamp,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -27,7 +31,7 @@ export const auth = getAuth(app);
 
 export const WELCOME_REWARD_GRANT = {
   freeTickets: 10,
-  hearts: 15,
+  hearts: 10,
   puffs: 3,
 } as const;
 
@@ -258,6 +262,114 @@ export async function updateFirebaseProfileFields(
 
 export async function signOutFirebase(): Promise<void> {
   await signOut(auth);
+}
+
+export interface RemoteTreeDecoration {
+  id: string;
+  authorId: string;
+  artistId: string;
+  artistName: string;
+  decorationId: string;
+  decorationName: string;
+  decorationGlyph: string;
+  decorationColor: string;
+  xPct: number;
+  yPct: number;
+  contributorName: string;
+  publicNote: string;
+  locationLabel: string;
+  hasSealedLetter: boolean;
+  isPublic: boolean;
+  createdAtMs: number;
+}
+
+export async function saveRemoteTreeDecoration(item: {
+  id: string;
+  artistId: string;
+  artistName: string;
+  decorationId: string;
+  decorationName: string;
+  decorationGlyph: string;
+  decorationColor: string;
+  xPct: number;
+  yPct: number;
+  contributorName: string;
+  publicNote?: string;
+  locationLabel?: string;
+  hasSealedLetter: boolean;
+  isPublic: boolean;
+}): Promise<boolean> {
+  if (!auth.currentUser) return false;
+  const safeId = item.id.replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!safeId) return false;
+  const ref = doc(db, 'treeDecorations', safeId);
+  try {
+    await setDoc(ref, {
+      authorId: auth.currentUser.uid,
+      artistId: clampString(item.artistId, 80),
+      artistName: clampString(item.artistName, 100),
+      decorationId: clampString(item.decorationId, 80),
+      decorationName: clampString(item.decorationName, 80),
+      decorationGlyph: clampString(item.decorationGlyph, 16),
+      decorationColor: clampString(item.decorationColor, 32),
+      xPct: Math.min(100, Math.max(0, Number(item.xPct) || 50)),
+      yPct: Math.min(100, Math.max(0, Number(item.yPct) || 50)),
+      contributorName: clampString(item.contributorName || 'Fan', 80),
+      publicNote: item.isPublic && !item.hasSealedLetter ? clampString(item.publicNote || '', 300) : '',
+      locationLabel: clampString(item.locationLabel || '', 80),
+      hasSealedLetter: Boolean(item.hasSealedLetter),
+      isPublic: Boolean(item.isPublic),
+      createdAt: serverTimestamp(),
+    });
+    return true;
+  } catch (err) {
+    console.warn('Could not publish decoration to communal tree:', err);
+    return false;
+  }
+}
+
+export function subscribeToArtistTreeDecorations(
+  artistId: string,
+  onUpdate: (items: RemoteTreeDecoration[]) => void
+): () => void {
+  if (!artistId) {
+    onUpdate([]);
+    return () => {};
+  }
+  const q = query(collection(db, 'treeDecorations'), where('artistId', '==', artistId));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: RemoteTreeDecoration[] = snap.docs
+        .map((d) => {
+          const data = d.data();
+          const ts = data.createdAt as { toMillis?: () => number } | undefined;
+          return {
+            id: d.id,
+            authorId: String(data.authorId || ''),
+            artistId: String(data.artistId || ''),
+            artistName: String(data.artistName || ''),
+            decorationId: String(data.decorationId || ''),
+            decorationName: String(data.decorationName || ''),
+            decorationGlyph: String(data.decorationGlyph || '✦'),
+            decorationColor: String(data.decorationColor || '#D9B978'),
+            xPct: Number(data.xPct) || 50,
+            yPct: Number(data.yPct) || 50,
+            contributorName: String(data.contributorName || 'Anonymous Fan'),
+            publicNote: String(data.publicNote || ''),
+            locationLabel: String(data.locationLabel || ''),
+            hasSealedLetter: Boolean(data.hasSealedLetter),
+            isPublic: Boolean(data.isPublic),
+            createdAtMs: ts?.toMillis ? ts.toMillis() : Date.now(),
+          };
+        })
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onUpdate(items);
+    },
+    (err) => {
+      console.warn('Communal tree subscription error:', err);
+    }
+  );
 }
 
 export { firebaseConfig };

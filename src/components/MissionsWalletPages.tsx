@@ -13,10 +13,25 @@ import { useVexa } from '../context/VexaContext';
 import type { CurrencyKey } from '../types/vexa';
 
 export const MissionsPage: React.FC = () => {
-  const { missions, streakDays, claimMission, performDailyShare, wallet } = useVexa();
+  const {
+    missions,
+    streakDays,
+    lastCheckInDate,
+    performDailyCheckIn,
+    claimMission,
+    performDailyShare,
+    wallet,
+  } = useVexa();
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const checkedInToday = lastCheckInDate === todayIso;
 
   const streakTier =
-    streakDays >= 11 ? 'Day 11 Special Gift!' : streakDays >= 6 ? '+5 Hearts / share' : '+3 Hearts / share';
+    streakDays >= 11
+      ? 'Day 11 Mystery Gift (10–200 ❤️)!'
+      : streakDays >= 6
+        ? '+10 Hearts / share'
+        : '+3 Hearts / share';
 
   return (
     <div className="space-y-8 vexa-page-enter">
@@ -24,12 +39,12 @@ export const MissionsPage: React.FC = () => {
         <div>
           <p className="text-xs font-medium text-[#E88DAF]">Daily Rewards &amp; Missions</p>
           <h1 className="mt-1 font-display text-4xl font-semibold">Earn Hearts Every Day</h1>
-          <p className="mt-2 max-w-[54ch] text-sm vexa-text-muted">
-            First login grants 10 Hearts. Daily login awards +3 Hearts. Daily sharing scales from +3 Hearts (Days 1–5) to +5 Hearts (Days 6–10) and a special gift on Day 11.
+          <p className="mt-2 max-w-[56ch] text-sm vexa-text-muted">
+            First sign-in grants <strong>10 Hearts</strong>. Daily check-in awards <strong>+3 Hearts</strong>. Sharing grants <strong>+3 Hearts</strong> (Days 1–5), <strong>+10 Hearts</strong> (Days 6–10), and on <strong>Day 11 a Mystery Gift</strong> (10–200 Hearts + 2 Tickets)!
           </p>
         </div>
 
-        <div className="flex items-center gap-5 shrink-0">
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
           <div>
             <p className="text-xs vexa-text-muted flex items-center gap-1">
               <Flame className="h-3.5 w-3.5 text-[#E88DAF]" aria-hidden="true" />
@@ -40,6 +55,19 @@ export const MissionsPage: React.FC = () => {
             </p>
             <p className="text-[11px] vexa-text-muted">{streakTier}</p>
           </div>
+          <button
+            type="button"
+            onClick={performDailyCheckIn}
+            disabled={checkedInToday}
+            className={`inline-flex h-11 items-center gap-2 rounded-xl px-4 text-xs font-semibold whitespace-nowrap ${
+              checkedInToday
+                ? 'border border-[#D9B978]/40 text-[#D9B978] cursor-default'
+                : 'bg-[#D9B978] text-[#17121F] hover:bg-[#EFD69F] cursor-pointer'
+            }`}
+          >
+            <Heart className="h-4 w-4" aria-hidden="true" />
+            <span>{checkedInToday ? 'Checked In Today ✓' : 'Daily Check-In (+3 ❤️)'}</span>
+          </button>
           <button
             type="button"
             onClick={performDailyShare}
@@ -63,7 +91,7 @@ export const MissionsPage: React.FC = () => {
           {Array.from({ length: 11 }, (_, i) => {
             const day = i + 1;
             const done = day <= streakDays;
-            const reward = day === 11 ? 'Gift' : day >= 6 ? '+5' : '+3';
+            const reward = day === 11 ? '🎁 10-200' : day >= 6 ? '+10' : '+3';
             return (
               <div
                 key={day}
@@ -153,7 +181,7 @@ const CURRENCY_META: Array<{
   {
     key: 'purchasedTickets',
     label: 'Purchased Voting Tickets',
-    desc: 'Proposed $1/ticket unit tracked in its own audited balance. Sandbox preview enabled until payment credentials are configured.',
+    desc: 'Proposed $1/ticket unit tracked in its own audited balance. Processed via Razorpay once merchant credentials are configured.',
     color: 'text-[#B98AE8] border-[#B98AE8]/40',
   },
   {
@@ -177,7 +205,8 @@ const CURRENCY_META: Array<{
 ];
 
 export const WalletPage: React.FC = () => {
-  const { wallet, walletTx, purchaseSandboxTickets } = useVexa();
+  const { wallet, walletTx, openCheckout, convertTicketsToHearts } = useVexa();
+  const maxBundles = Math.floor(wallet.freeTickets / 10);
 
   return (
     <div className="space-y-8 vexa-page-enter">
@@ -189,18 +218,47 @@ export const WalletPage: React.FC = () => {
           </p>
           <h1 className="mt-1 font-display text-4xl font-semibold">Separate Currency Vault</h1>
           <p className="mt-1 text-xs vexa-text-muted">
-            Every VEXA balance is tracked independently. One currency is never silently converted into another.
+            Hearts are Votes (1 ❤️ = 1 Vote). Convert 10 Free Tickets into 1 Heart anytime below.
           </p>
         </div>
         <button
           type="button"
-          onClick={() => purchaseSandboxTickets(5)}
+          onClick={() => openCheckout('6_tickets')}
           className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#D9B978] px-4 text-xs font-semibold text-[#17121F] hover:bg-[#EFD69F] cursor-pointer whitespace-nowrap"
         >
           <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Add 5 Sandbox Tickets</span>
+          <span>Buy Power Tickets</span>
         </button>
       </header>
+
+      {/* 10 Tickets = 1 Heart Converter */}
+      <section className="vexa-panel-gold rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold text-[#EFD69F]">Ticket → Heart Exchange (10 Tickets = 1 Heart)</p>
+          <p className="text-xs vexa-text-muted mt-0.5">
+            Available Free Tickets: <strong className="font-mono text-[#D9B978]">{wallet.freeTickets}</strong> · You can exchange up to <strong className="font-mono text-[#E88DAF]">{maxBundles} ❤️</strong> right now.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={maxBundles < 1}
+            onClick={() => convertTicketsToHearts(1)}
+            className="h-10 rounded-xl bg-[#E88DAF] px-4 text-xs font-semibold text-[#17121F] hover:opacity-90 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+          >
+            Convert 10 → 1 ❤️
+          </button>
+          {maxBundles >= 5 && (
+            <button
+              type="button"
+              onClick={() => convertTicketsToHearts(5)}
+              className="h-10 rounded-xl border border-[#D9B978] px-4 text-xs font-semibold text-[#D9B978] hover:bg-[#D9B978] hover:text-[#17121F] cursor-pointer whitespace-nowrap"
+            >
+              Convert 50 → 5 ❤️
+            </button>
+          )}
+        </div>
+      </section>
 
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
         {CURRENCY_META.map((c) => (

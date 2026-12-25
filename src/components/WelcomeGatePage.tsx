@@ -35,8 +35,8 @@ export const WelcomeGatePage: React.FC = () => {
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regConfirm, setRegConfirm] = useState('');
-  const [country, setCountry] = useState<VexaCountry | 'Other'>('Thailand');
-  const [dob, setDob] = useState('2002-06-15');
+  const [country, setCountry] = useState<VexaCountry | 'Other' | ''>('');
+  const [dob, setDob] = useState('');
   const [consent, setConsent] = useState(false);
   const [formError, setFormError] = useState('');
 
@@ -91,6 +91,14 @@ export const WelcomeGatePage: React.FC = () => {
     const cleanHandle = regUsername.trim().toLowerCase().replace(/^@+/, '');
     if (cleanHandle && !/^[a-z0-9_.]{3,24}$/.test(cleanHandle)) {
       setFormError('Username must be 3–24 letters, numbers, dots, or underscores.');
+      return;
+    }
+    if (!country) {
+      setFormError('Please select your country.');
+      return;
+    }
+    if (!dob) {
+      setFormError('Please enter your date of birth.');
       return;
     }
     const res = await registerWithEmail({
@@ -470,10 +478,12 @@ export const WelcomeGatePage: React.FC = () => {
                       Country
                     </label>
                     <select
+                      required
                       value={country}
-                      onChange={(e) => setCountry(e.target.value as VexaCountry | 'Other')}
+                      onChange={(e) => setCountry(e.target.value as VexaCountry | 'Other' | '')}
                       className="h-10 w-full rounded-lg border border-[#3B2A4A] bg-[#140F1D] px-2.5 text-xs text-white focus:border-[#D9B978] focus:outline-none"
                     >
+                      <option value="">Select country…</option>
                       <option value="Thailand">Thailand</option>
                       <option value="South Korea">South Korea</option>
                       <option value="China">China</option>

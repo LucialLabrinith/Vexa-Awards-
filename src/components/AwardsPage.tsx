@@ -4,6 +4,7 @@ import { useVexa } from '../context/VexaContext';
 import type { Artist, AwardCategory } from '../types/vexa';
 import { NomineeCard } from './NomineeCard';
 import { VexaAwardsEmblem } from './VexaLogo';
+import { FramedVoteButton } from './FramedVoteButton';
 
 function filterNomineesForCategory(artists: Artist[], cat: AwardCategory): Artist[] {
   switch (cat.filter) {
@@ -50,9 +51,12 @@ export const AwardsPage: React.FC = () => {
 
   const nominees = useMemo(() => {
     if (!selectedCat) return [];
-    return filterNomineesForCategory(artists, selectedCat).sort(
-      (a, b) => b.free_votes + b.paid_votes - (a.free_votes + a.paid_votes)
-    );
+    return filterNomineesForCategory(artists, selectedCat).sort((a, b) => {
+      const diff =
+        b.free_votes + b.paid_votes + (b.subscriber_votes ?? 0) -
+        (a.free_votes + a.paid_votes + (a.subscriber_votes ?? 0));
+      return diff !== 0 ? diff : a.name.localeCompare(b.name);
+    });
   }, [artists, selectedCat]);
 
   if (selectedCat) {
@@ -127,19 +131,19 @@ export const AwardsPage: React.FC = () => {
               VEXA Asian Entertainment Awards
             </h1>
             <p className="mt-2 max-w-[58ch] text-sm vexa-text-muted">
-              Standard voting campaigns run for 30 days. Free votes, purchased tickets,
+              Standard voting campaigns run for 31 days. Every nominee starts at 0 votes and
+              assembles by verified ranking as votes arrive. Free votes, purchased tickets,
               subscriber allowances, and special event bonuses are audited separately.
             </p>
           </div>
         </div>
-        <button
-          type="button"
+        <FramedVoteButton
+          variant="compact"
+          label="Go to Voting"
+          subtitle="Cast your ballot"
           onClick={() => setRoute('vote')}
-          className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#D9B978] px-5 text-xs font-semibold text-[#17121F] hover:bg-[#EFD69F] cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <Award className="h-4 w-4" aria-hidden="true" />
-          <span>Go to Voting</span>
-        </button>
+          className="shrink-0"
+        />
       </section>
 
       <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">

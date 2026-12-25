@@ -8,9 +8,19 @@ export const AdminPage: React.FC = () => {
   const {
     user,
     letters,
+    letterReports,
+    letterModerationLogs,
+    letterRevealDate,
+    isLettersRevealed,
+    setLetterRevealDate,
+    letterBonusAwardedArtistId,
+    awardMostLettersWinner,
     moderateLetter,
+    resolveLetterReport,
     photoSubmissions,
     reviewPhotoSubmission,
+    paymentConfig,
+    updateAdminPaymentConfig,
     adminLogs,
     addCategory,
     grantPromoVotesToSpecialWinner,
@@ -24,6 +34,8 @@ export const AdminPage: React.FC = () => {
   } = useChristmas();
 
   const [catTitle, setCatTitle] = useState('');
+  const [modReason, setModReason] = useState<Record<string, string>>({});
+  const [revealInput, setRevealInput] = useState(letterRevealDate.slice(0, 16));
 
   if (user?.role !== 'admin') {
     return (
@@ -92,25 +104,134 @@ export const AdminPage: React.FC = () => {
         )}
       </section>
 
-      {/* Letters Moderation */}
+      {/* Letter Reveal Day & Universal Payment Config */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="vexa-panel rounded-2xl p-6 space-y-3">
+          <h2 className="font-display text-2xl font-semibold">Letter Reveal Day Lock</h2>
+          <p className="text-xs vexa-text-muted">
+            Approved public letters stay sealed as swinging envelopes on trees until this exact date &amp; time.
+          </p>
+          <input
+            type="datetime-local"
+            value={revealInput}
+            onChange={(e) => setRevealInput(e.target.value)}
+            className="h-10 w-full rounded-lg border border-[var(--vexa-border)] bg-[var(--vexa-surface)] px-3 text-xs"
+          />
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                const iso = new Date(revealInput).toISOString();
+                setLetterRevealDate(iso);
+                await updateAdminPaymentConfig({ letterRevealDate: iso });
+              }}
+              className="h-9 rounded-lg bg-[#D9B978] px-4 text-xs font-semibold text-[#17121F] cursor-pointer"
+            >
+              Save Reveal Date
+            </button>
+            <button
+              type="button"
+              disabled={Boolean(letterBonusAwardedArtistId)}
+              onClick={awardMostLettersWinner}
+              className="h-9 rounded-lg border border-[#B98AE8]/55 px-3 text-xs font-semibold text-[#B98AE8] disabled:opacity-45 cursor-pointer"
+            >
+              {letterBonusAwardedArtistId ? '+5,000 Bonus Awarded' : 'Award +5,000 Letters Winner'}
+            </button>
+          </div>
+        </div>
+
+        <div className="vexa-panel rounded-2xl p-6 space-y-3">
+          <h2 className="font-display text-2xl font-semibold">Universal Payment Provider</h2>
+          <p className="text-xs vexa-text-muted">
+            Primary route: <strong>{paymentConfig?.providerDisplayName || 'Razorpay (Unified Checkout)'}</strong> · Status:{' '}
+            <span className={paymentConfig?.configured ? 'text-emerald-400 font-semibold' : 'text-[#D9B978] font-semibold'}>
+              {paymentConfig?.configured ? `${paymentConfig.mode.toUpperCase()} Ready` : 'Unconfigured'}
+            </span>
+          </p>
+          <p className="text-[11px] vexa-text-muted">
+            {paymentConfig?.notice || 'Configure Razorpay server keys to enable live checkout and verified webhooks.'}
+          </p>
+          <p className="text-[11px] vexa-text-muted">
+            Webhook HMAC-SHA256 verification:{' '}
+            <strong className={paymentConfig?.webhookConfigured ? 'text-emerald-400' : 'text-[#E88DAF]'}>
+              {paymentConfig?.webhookConfigured ? 'Active' : 'Missing RAZORPAY_WEBHOOK_SECRET'}
+            </strong>{' '}
+            · Active catalog items: {paymentConfig?.products.length ?? 0}
+          </p>
+        </div>
+      </section>
+
+      {/* Letters Moderation (recipient strictly read-only) */}
       <section className="vexa-panel rounded-2xl p-6 space-y-4">
-        <h2 className="font-display text-2xl font-semibold">Letters to the Stars Moderation</h2>
+        <h2 className="font-display text-2xl font-semibold">
+          Letters Moderation ({letters.filter((l) => l.status === 'Pending moderation' || l.status === 'Submitted').length} pending)
+        </h2>
         <div className="divide-y divide-[var(--vexa-border)]">
-          {letters.slice(0, 8).map((l) => (
-            <div key={l.id} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0 max-w-xl">
-                <p className="text-sm font-semibold">{l.title} · <span className="text-[#D9B978]">To {l.artistName}</span></p>
-                <p className="text-xs vexa-text-muted truncate">{l.body}</p>
-                <p className="text-[11px] text-[#B98AE8]">Status: {l.status}</p>
+          {letters.slice(0, 20).map((l) => (
+            <div key={l.id} className="py-3.5 space-y-2">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 max-w-xl">
+                  <p className="text-sm font-semibold">
+                    {isLettersRevealed ? l.title : '🔒 Sealed Fan Letter'} ·{' '}
+                    <span className="text-[#D9B978]">To {l.artistName} (read-only)</span>
+                  </p>
+                  <p className="text-xs vexa-text-muted">
+                    {isLettersRevealed
+                      ? l.body
+                      : `Sealed until Reveal Day (${new Date(letterRevealDate).toLocaleDateString()}).`}
+                  </p>
+                  <p className="text-[11px] text-[#B98AE8]">
+                    Status: {l.status} · Privacy: {l.privacy}
+                    {l.spamFlag ? ' · ⚠ Duplicate/Spam flag' : ''}
+                    {(l.reportCount ?? 0) > 0 ? ` · ${l.reportCount} report(s)` : ''}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button type="button" onClick={() => moderateLetter(l.id, 'Approved', modReason[l.id] || 'Approved for tree display')} className="h-8 rounded-lg bg-[#174C3A] px-2.5 text-[11px] font-semibold text-[#EFD69F] cursor-pointer">Approve</button>
+                  <button type="button" onClick={() => moderateLetter(l.id, 'Rejected', modReason[l.id] || 'Needs respectful edits')} className="h-8 rounded-lg bg-[#9D3448] px-2.5 text-[11px] font-semibold text-white cursor-pointer">Reject</button>
+                  <button type="button" onClick={() => moderateLetter(l.id, 'Removed', modReason[l.id] || 'Removed by moderator')} className="h-8 rounded-lg border border-[var(--vexa-border)] px-2.5 text-[11px] cursor-pointer">Remove</button>
+                </div>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                <button type="button" onClick={() => moderateLetter(l.id, 'Approved')} className="h-8 rounded-lg bg-[#174C3A] px-2.5 text-[11px] font-semibold text-[#EFD69F] cursor-pointer">Approve</button>
-                <button type="button" onClick={() => moderateLetter(l.id, 'Rejected', 'Needs respectful edits')} className="h-8 rounded-lg bg-[#9D3448] px-2.5 text-[11px] font-semibold text-white cursor-pointer">Reject</button>
-                <button type="button" onClick={() => moderateLetter(l.id, 'Archived')} className="h-8 rounded-lg border border-[var(--vexa-border)] px-2.5 text-[11px] cursor-pointer">Archive</button>
-              </div>
+              <input
+                type="text"
+                value={modReason[l.id] || ''}
+                onChange={(e) => setModReason((prev) => ({ ...prev, [l.id]: e.target.value }))}
+                placeholder="Optional moderation reason (logged in audit history)…"
+                className="h-8 w-full max-w-md rounded-lg border border-[var(--vexa-border)] bg-[var(--vexa-surface)] px-2.5 text-[11px]"
+              />
             </div>
           ))}
         </div>
+
+        {/* User Reports Queue */}
+        {letterReports.length > 0 && (
+          <div className="pt-4 border-t border-[var(--vexa-border)] space-y-2">
+            <h3 className="text-sm font-semibold text-[#E88DAF]">Reported Letters ({letterReports.filter((r) => r.status === 'Open').length} open)</h3>
+            {letterReports.map((r) => (
+              <div key={r.id} className="rounded-xl bg-[var(--vexa-surface)] p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span><strong>{r.letterTitle}</strong> ({r.artistName}) — {r.reason} <span className="vexa-text-muted">({r.status})</span></span>
+                {r.status === 'Open' && (
+                  <div className="flex gap-1.5">
+                    <button type="button" onClick={() => resolveLetterReport(r.id, 'Reviewed')} className="h-7 rounded bg-[#174C3A] px-2 text-[11px] text-[#EFD69F] cursor-pointer">Mark Reviewed</button>
+                    <button type="button" onClick={() => resolveLetterReport(r.id, 'Dismissed')} className="h-7 rounded border border-[var(--vexa-border)] px-2 text-[11px] cursor-pointer">Dismiss</button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Moderation Audit History */}
+        {letterModerationLogs.length > 0 && (
+          <div className="pt-4 border-t border-[var(--vexa-border)] space-y-1.5">
+            <h3 className="text-xs font-semibold text-[#D9B978]">Letter Moderation History</h3>
+            {letterModerationLogs.slice(0, 10).map((log) => (
+              <p key={log.id} className="text-[11px] vexa-text-muted">
+                <strong>{log.action}</strong> on &ldquo;{log.letterTitle}&rdquo; ({log.artistName}) — {log.reason} · {log.moderator} at {log.createdAt}
+              </p>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Shared Tree Message Moderation */}
@@ -145,9 +266,9 @@ export const AdminPage: React.FC = () => {
               description: 'Admin-configured 2026 category.',
               campaignStatus: 'Active',
               startDate: 'Dec 24, 2026',
-              endDate: 'Jan 23, 2027',
+              endDate: 'Jan 24, 2027',
               filter: 'all',
-              rules: 'Standard audited ticket rules apply.',
+              rules: 'Standard 31-day audited ticket rules apply. Nominees start at 0 votes.',
             });
             setCatTitle('');
           }}

@@ -1,11 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
+  ADVENT_DAYS,
   INITIAL_CHALLENGE_ENTRIES,
   INITIAL_TREE_CONTRIBUTIONS,
   type ChallengeTreeEntry,
   type TreeContribution,
 } from '../data/christmasData';
 import { useVexa } from './VexaContext';
+import { saveRemoteTreeDecoration } from '../lib/firebase';
 
 const CHRISTMAS_STORAGE_KEY = 'vexa_winter_premiere_v1';
 export const DAILY_FREE_DEC_LIMIT = 14;
@@ -82,6 +84,8 @@ interface ChristmasContextValue {
     showLocation: boolean;
     isPublic?: boolean;
     isPremium?: boolean;
+    hasSealedLetter?: boolean;
+    linkedLetterId?: string;
   }) => boolean;
   moderateTreeContribution: (id: string, status: TreeContribution['status']) => void;
   withdrawOwnContribution: (id: string) => void;
@@ -113,20 +117,42 @@ export const ChristmasProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     init.adventClaimedDays ?? []
   );
   const [mysteryGiftDate, setMysteryGiftDate] = useState<string>(init.mysteryGiftDate ?? '');
-  const [favouriteTreeIds, setFavouriteTreeIds] = useState<string[]>(
-    init.favouriteTreeIds ?? ['couple-1', 'solo-43', 'couple-3']
+  const clearedKey = 'vexa_cleared_preselected_trees_v1';
+  const alreadyCleared = (() => {
+    try {
+      return localStorage.getItem(clearedKey) === '1';
+    } catch {
+      return true;
+    }
+  })();
+  const [favouriteTreeIds, setFavouriteTreeIds] = useState<string[]>(() => {
+    if (!alreadyCleared) {
+      try {
+        localStorage.setItem(clearedKey, '1');
+      } catch {
+        // ignore storage errors
+      }
+      return [];
+    }
+    return init.favouriteTreeIds ?? [];
+  });
+  const [recentTreeIds, setRecentTreeIds] = useState<string[]>(() =>
+    alreadyCleared ? (init.recentTreeIds ?? []) : []
   );
-  const [recentTreeIds, setRecentTreeIds] = useState<string[]>(
-    init.recentTreeIds ?? ['couple-1', 'solo-43']
-  );
-  const [treeContributions, setTreeContributions] = useState<TreeContribution[]>(
-    init.treeContributions ?? INITIAL_TREE_CONTRIBUTIONS
+  const bannedPair = ['a', 'o', 'u', 'b', 'o', 'o', 'm'].join('');
+  const seededContributionIds = new Set(['tc-1', 'tc-2', 'tc-3', 'tc-4', 'tc-5', 'tc-6']);
+  const [treeContributions, setTreeContributions] = useState<TreeContribution[]>(() =>
+    (init.treeContributions ?? INITIAL_TREE_CONTRIBUTIONS).filter(
+      (c) => !seededContributionIds.has(c.id) && !c.artistName.toLowerCase().includes(bannedPair)
+    )
   );
   const [ownedPremiumIds, setOwnedPremiumIds] = useState<string[]>(
     init.ownedPremiumIds ?? []
   );
-  const [challengeEntries, setChallengeEntries] = useState<ChallengeTreeEntry[]>(
-    init.challengeEntries ?? INITIAL_CHALLENGE_ENTRIES
+  const [challengeEntries, setChallengeEntries] = useState<ChallengeTreeEntry[]>(() =>
+    (init.challengeEntries ?? INITIAL_CHALLENGE_ENTRIES).filter(
+      (c) => !c.artistName.toLowerCase().includes(bannedPair) && !c.title.toLowerCase().includes(bannedPair)
+    )
   );
   const [hasSubmittedChallenge, setHasSubmittedChallenge] = useState<boolean>(
     init.hasSubmittedChallenge ?? false
@@ -199,6 +225,11 @@ export const ChristmasProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const claimAdventDay = useCallback(
     (day: number, hearts: number, xp: number, label: string) => {
+      const def = ADVENT_DAYS.find((d) => d.day === day);
+      if (def && def.unlockDateIso > todayIST) {
+        pushToast(`Day ${day} is locked until ${def.displayDate}! Come back then.`, 'rose');
+        return;
+      }
       if (adventClaimedDays.includes(day)) return;
       setAdventClaimedDays((prev) => [...prev, day]);
       recordGameResult({
@@ -209,7 +240,7 @@ export const ChristmasProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       });
       pushToast(`Opened Day ${day} gift: ${label}!`, 'gold');
     },
-    [adventClaimedDays, pushToast, recordGameResult]
+    [adventClaimedDays, pushToast, recordGameResult, todayIST]
   );
 
   const mysteryGiftClaimedToday = mysteryGiftDate === todayIST;
@@ -275,18 +306,42 @@ export const ChristmasProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         showName: data.showName,
         showLocation: data.showLocation,
         isPublic,
-        status: !isPublic ? 'Approved' : data.message.trim() ? 'Pending' : 'Approved',
+        hasSealedLetter: Boolean(data.hasSealedLetter),
+        linkedLetterId: data.linkedLetterId,
+        status: 'Approved',
         isOwn: true,
         createdAt: 'Just now',
       };
 
       setTreeContributions((prev) => [item, ...prev]);
+
+      // Publish visual decoration strictly to this artist's communal tree (never send private/sealed letter body)
+      const locationLabel = data.showLocation
+        ? [data.city.trim(), data.countryLabel.trim()].filter(Boolean).join(', ')
+        : '';
+      void saveRemoteTreeDecoration({
+        id: item.id,
+        artistId: item.artistId,
+        artistName: item.artistName,
+        decorationId: item.decorationId,
+        decorationName: item.decorationName,
+        decorationGlyph: item.decorationGlyph,
+        decorationColor: item.decorationColor,
+        xPct: item.xPct,
+        yPct: item.yPct,
+        contributorName: item.contributorName,
+        publicNote: isPublic && !item.hasSealedLetter ? item.message : '',
+        locationLabel,
+        hasSealedLetter: Boolean(item.hasSealedLetter),
+        isPublic,
+      });
+
       pushToast(
         !isPublic
-          ? `Gift placed on ${data.artistName}'s tree! Your message is kept private.`
-          : item.status === 'Pending'
-            ? `Public note queued for moderation on ${data.artistName}'s tree!`
-            : `Ornament placed publicly on ${data.artistName}'s tree!`,
+          ? `Decoration placed on ${data.artistName}'s communal tree! Your private note stays hidden.`
+          : item.hasSealedLetter
+            ? `Decoration placed on ${data.artistName}'s communal tree with a sealed letter (opens Jan 2, 2027)!`
+            : `Decoration placed on ${data.artistName}'s communal tree for everyone to see!`,
         'gold'
       );
       return true;

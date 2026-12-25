@@ -7,7 +7,7 @@ import { getInitials } from './HoloCrest';
 type LbTab = 'all' | 'solo' | 'groups' | 'couples' | 'communities' | 'special';
 
 export const LeaderboardsPage: React.FC = () => {
-  const { artists, communities, specialEventVotes, setSelectedArtistId } = useVexa();
+  const { artists, communities, specialEventVotes, setSelectedArtistId, openTreeForArtist } = useVexa();
   const [tab, setTab] = useState<LbTab>('couples');
 
   const rankedArtists = useMemo(() => {
@@ -17,13 +17,12 @@ export const LeaderboardsPage: React.FC = () => {
       if (tab === 'couples') return a.is_couple;
       return true;
     });
-    return [...base].sort(
-      (a, b) =>
-        b.free_votes +
-        b.paid_votes +
-        (b.subscriber_votes ?? 0) -
-        (a.free_votes + a.paid_votes + (a.subscriber_votes ?? 0))
-    );
+    return [...base].sort((a, b) => {
+      const diff =
+        b.free_votes + b.paid_votes + (b.subscriber_votes ?? 0) -
+        (a.free_votes + a.paid_votes + (a.subscriber_votes ?? 0));
+      return diff !== 0 ? diff : a.name.localeCompare(b.name);
+    });
   }, [artists, tab]);
 
   const rankedCommunities = useMemo(
@@ -98,35 +97,43 @@ export const LeaderboardsPage: React.FC = () => {
         </div>
       ) : tab === 'special' ? (
         <div className="vexa-panel rounded-2xl divide-y divide-[var(--vexa-border)]">
-          {rankedSpecial.map((row, idx) => (
-            <div key={row.artist!.id} className="p-4 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-4 min-w-0">
-                <span className="font-mono text-sm text-[#B98AE8] w-6 tabular-nums">
-                  {String(idx + 1).padStart(2, '0')}
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold truncate">{row.artist!.name}</p>
-                  <p className="text-xs vexa-text-muted">The Million Vote Moment</p>
-                </div>
-              </div>
-              <span className="font-mono text-sm font-semibold text-[#D9B978] tabular-nums">
-                {row.votes.toLocaleString()}
-              </span>
+          {rankedSpecial.length === 0 ? (
+            <div className="p-8 text-center text-xs vexa-text-muted">
+              All nominees start at 0 special-event votes. Cast a ballot in The Million Vote Moment to see standings assemble live.
             </div>
-          ))}
+          ) : (
+            rankedSpecial.map((row, idx) => (
+              <div key={row.artist!.id} className="p-4 flex items-center justify-between gap-4">
+                <div className="flex items-center gap-4 min-w-0">
+                  <span className="font-mono text-sm text-[#B98AE8] w-6 tabular-nums">
+                    {String(idx + 1).padStart(2, '0')}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold truncate">{row.artist!.name}</p>
+                    <p className="text-xs vexa-text-muted">The Million Vote Moment</p>
+                  </div>
+                </div>
+                <span className="font-mono text-sm font-semibold text-[#D9B978] tabular-nums">
+                  {row.votes.toLocaleString()}
+                </span>
+              </div>
+            ))
+          )}
         </div>
       ) : (
         <div className="vexa-panel rounded-2xl divide-y divide-[var(--vexa-border)]">
           {rankedArtists.slice(0, 35).map((a, idx) => {
             const total = a.free_votes + a.paid_votes + (a.subscriber_votes ?? 0);
             return (
-              <button
+              <div
                 key={a.id}
-                type="button"
-                onClick={() => setSelectedArtistId(a.id)}
-                className="w-full p-3.5 text-left flex items-center justify-between gap-4 hover:bg-[var(--vexa-surface)] transition-colors cursor-pointer"
+                className="w-full p-3.5 flex items-center justify-between gap-3 hover:bg-[var(--vexa-surface)] transition-colors"
               >
-                <div className="flex items-center gap-3.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setSelectedArtistId(a.id)}
+                  className="flex flex-1 items-center gap-3.5 min-w-0 text-left cursor-pointer"
+                >
                   <span
                     className={`font-mono text-sm font-semibold w-6 tabular-nums ${
                       idx === 0 ? 'text-[#EFD69F]' : idx < 3 ? 'text-[#E88DAF]' : 'vexa-text-muted'
@@ -151,11 +158,21 @@ export const LeaderboardsPage: React.FC = () => {
                       {COUNTRY_FLAGS[a.country]} {a.country} · {a.category}
                     </p>
                   </div>
+                </button>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openTreeForArtist(a.id)}
+                    className="hidden sm:inline-flex h-8 items-center gap-1 rounded-lg border border-[#16A34A]/65 bg-[#174C3A]/85 px-2.5 text-[11px] font-semibold text-[#EFD69F] hover:bg-[#1D5E46] hover:border-[#4ADE80] cursor-pointer whitespace-nowrap"
+                  >
+                    <span aria-hidden="true">🎄</span>
+                    <span>Decorate 3D Tree</span>
+                  </button>
+                  <span className="font-mono text-sm font-semibold tabular-nums min-w-[2.5rem] text-right">
+                    {total.toLocaleString()}
+                  </span>
                 </div>
-                <span className="font-mono text-sm font-semibold tabular-nums shrink-0">
-                  {total.toLocaleString()}
-                </span>
-              </button>
+              </div>
             );
           })}
         </div>

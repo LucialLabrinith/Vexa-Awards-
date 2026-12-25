@@ -154,7 +154,7 @@ export const DiscoveryPage: React.FC = () => {
               tab === 'groups' ? 'bg-[#D9B978] text-[#17121F]' : 'vexa-text-muted hover:text-[var(--vexa-text)]'
             }`}
           >
-            Music Groups ({groupCount})
+            K-Pop Groups ({groupCount})
           </button>
           <button
             type="button"
@@ -226,18 +226,31 @@ export const DiscoveryPage: React.FC = () => {
 
       {/* Grid */}
       {filtered.length === 0 ? (
-        <div className="vexa-panel rounded-2xl py-16 text-center">
-          <p className="font-display text-2xl">No nominees match this filter</p>
-          <button
-            type="button"
-            onClick={() => {
-              setSearch('');
-              setCountryFilter('All');
-            }}
-            className="mt-4 h-9 rounded-lg bg-[#D9B978] px-4 text-xs font-semibold text-[#17121F] cursor-pointer"
-          >
-            Reset filters
-          </button>
+        <div className="vexa-panel rounded-2xl py-16 px-4 text-center space-y-3">
+          <p className="font-display text-2xl">Can&apos;t find your fave?</p>
+          <p className="text-xs vexa-text-muted max-w-md mx-auto">
+            Add them to VEXA in 10 seconds — <strong>100% FREE (0 ❤️ Hearts)</strong>, with an instant dedicated 3D Wishing Tree!
+          </p>
+          <div className="pt-2 flex flex-wrap justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setShowAddArtist(true)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#B98AE8] px-5 text-xs font-bold text-[#17121F] hover:opacity-90 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>+ Add Your Artist (Free)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setCountryFilter('All');
+              }}
+              className="h-10 rounded-lg border border-[var(--vexa-border)] px-4 text-xs font-semibold hover:border-[#D9B978] cursor-pointer"
+            >
+              Reset filters
+            </button>
+          </div>
         </div>
       ) : (
         <>

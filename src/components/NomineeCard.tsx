@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ImagePlus, Ticket, Eye, Sparkles } from 'lucide-react';
 import { COUNTRY_FLAGS, type Artist, type PhotoTarget } from '../types/vexa';
 import { HoloCrest } from './HoloCrest';
+import { useVexa } from '../context/VexaContext';
 
 interface NomineeCardProps {
   artist: Artist;
@@ -11,6 +12,7 @@ interface NomineeCardProps {
   onOpenDetail: (artist: Artist) => void;
   onRequestUpload: (artist: Artist, target: PhotoTarget) => void;
   onImageError: (artistId: string, target: PhotoTarget) => void;
+  onOpenTree?: (artist: Artist) => void;
 }
 
 export const NomineeCard: React.FC<NomineeCardProps> = ({
@@ -21,7 +23,9 @@ export const NomineeCard: React.FC<NomineeCardProps> = ({
   onOpenDetail,
   onRequestUpload,
   onImageError,
+  onOpenTree,
 }) => {
+  const { openTreeForArtist } = useVexa();
   const cardRef = useRef<HTMLDivElement>(null);
   const dragStartRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const [motion, setMotion] = useState({
@@ -357,13 +361,27 @@ export const NomineeCard: React.FC<NomineeCardProps> = ({
                   e.stopPropagation();
                   onQuickVote(artist);
                 }}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#D9B978] px-3 text-xs font-semibold text-[#17121F] hover:bg-[#EFD69F] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#D9B978] px-3.5 text-xs font-bold uppercase tracking-wider text-[#17121F] hover:bg-[#EFD69F] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Vote</span>
               </button>
             </div>
           </div>
+
+          {/* Dedicated 3D Wishing Tree Button on Every Nominee Card */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (onOpenTree) onOpenTree(artist);
+              else openTreeForArtist(artist.id);
+            }}
+            className="mt-2 mx-1.5 mb-0.5 inline-flex h-8 w-[calc(100%-0.75rem)] items-center justify-center gap-1.5 rounded-lg border border-[#16A34A]/60 bg-[#174C3A]/85 px-2.5 text-[11px] font-semibold text-[#EFD69F] hover:bg-[#1D5E46] hover:border-[#4ADE80] shadow-[0_3px_12px_rgba(22,163,74,0.22)] transition-colors cursor-pointer"
+          >
+            <span aria-hidden="true">🎄</span>
+            <span>Decorate 3D Tree</span>
+          </button>
         </div>
       </div>
     </article>

@@ -21,8 +21,11 @@ import {
   Sun,
   Moon,
   Trees,
+  ShoppingBag,
   PanelLeftClose,
   PanelLeftOpen,
+  Database,
+  Plus,
 } from 'lucide-react';
 import { VexaProvider, useVexa } from './context/VexaContext';
 import { ChristmasProvider, useChristmas } from './context/ChristmasContext';
@@ -38,6 +41,11 @@ import { CommunitiesPage } from './components/CommunitiesPage';
 import { LettersPage } from './components/LettersPage';
 import { ArcadePage } from './components/ArcadePage';
 import { WinterPremierePage } from './components/WinterPremierePage';
+import { ArtistTreePage } from './components/ArtistTreePage';
+import { AddArtistModal } from './components/AddArtistModal';
+import { MyPurchasesPage } from './components/MyPurchasesPage';
+import { UniversalCheckoutModal } from './components/UniversalCheckoutModal';
+import { AdminSqlModal } from './components/AdminSqlModal';
 import { LeaderboardsPage } from './components/LeaderboardsPage';
 import {
   NotificationsPage,
@@ -54,10 +62,11 @@ const NAV_ITEMS: Array<{ id: PageRoute; label: string; icon: React.ComponentType
   { id: 'awards', label: 'Awards', icon: Award },
   { id: 'vote', label: 'Vote', icon: Ticket },
   { id: 'winter', label: 'Winter Premiere', icon: Trees },
+  { id: 'purchases', label: 'My VEXA Purchases', icon: ShoppingBag },
   { id: 'missions', label: 'Daily Missions', icon: Gift },
   { id: 'wallet', label: 'Rewards Wallet', icon: Wallet },
   { id: 'communities', label: 'Communities', icon: Users },
-  { id: 'letters', label: 'Letters', icon: Mail },
+  { id: 'letters', label: 'Letters Under Tree', icon: Mail },
   { id: 'arcade', label: 'VEXA Arcade', icon: Gamepad2 },
   { id: 'leaderboards', label: 'Leaderboards', icon: Trophy },
   { id: 'profile', label: 'Profile', icon: User },
@@ -101,6 +110,8 @@ const VexaShell: React.FC = () => {
     theme,
     toggleTheme,
     wallet,
+    artists,
+    openTreeForArtist,
     unreadCount,
     toasts,
   } = useVexa();
@@ -108,6 +119,8 @@ const VexaShell: React.FC = () => {
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [sqlModalOpen, setSqlModalOpen] = useState(false);
+  const [addArtistOpen, setAddArtistOpen] = useState(false);
 
   if (!enteredGate) {
     return (
@@ -133,6 +146,10 @@ const VexaShell: React.FC = () => {
         return <VotingPage />;
       case 'winter':
         return <WinterPremierePage />;
+      case 'tree':
+        return <ArtistTreePage />;
+      case 'purchases':
+        return <MyPurchasesPage />;
       case 'missions':
         return <MissionsPage />;
       case 'wallet':
@@ -203,7 +220,9 @@ const VexaShell: React.FC = () => {
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {!collapsed && (
-                  <span className="truncate flex-1 text-left">{item.label}</span>
+                  <span className="truncate flex-1 text-left">
+                    {item.id === 'discover' ? `Nominees (${artists.length})` : item.label}
+                  </span>
                 )}
                 {!collapsed && item.id === 'notifications' && unreadCount > 0 && (
                   <span className="font-mono text-[10px] font-semibold text-[#E88DAF] tabular-nums">
@@ -251,8 +270,18 @@ const VexaShell: React.FC = () => {
               )}
             </div>
 
-            {/* Floating Wallet Readout */}
-            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {/* Floating Wallet Readout & Prominent + Add Your Artist Button */}
+            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setAddArtistOpen(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#B98AE8]/60 bg-[#B98AE8]/16 px-2.5 sm:px-3.5 text-xs font-semibold text-[#DFC4FA] hover:bg-[#B98AE8] hover:text-[#17121F] transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Add Your Artist</span>
+                <span className="sm:hidden">Add</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setRoute('wallet')}
@@ -294,9 +323,19 @@ const VexaShell: React.FC = () => {
           {renderPage()}
         </main>
 
-        <footer className="border-t border-[var(--vexa-border)] py-6 px-4 sm:px-6 lg:px-8 text-xs vexa-text-muted flex flex-col sm:flex-row items-center justify-between gap-2">
+        <footer className="border-t border-[var(--vexa-border)] py-6 px-4 sm:px-6 lg:px-8 text-xs vexa-text-muted flex flex-col sm:flex-row items-center justify-between gap-3">
           <span>VEXA — Where fandom becomes legacy.</span>
-          <span>Thailand · South Korea · China/Taiwan · Japan · Philippines · Indonesia</span>
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            <span>Thailand · South Korea · China/Taiwan · Japan · Philippines · Indonesia</span>
+            <button
+              type="button"
+              onClick={() => setSqlModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D9B978]/40 px-2.5 py-1 text-[11px] font-medium text-[#D9B978] hover:bg-[#D9B978] hover:text-[#17121F] transition-colors cursor-pointer"
+            >
+              <Database className="h-3 w-3" aria-hidden="true" />
+              <span>Admin SQL Setup</span>
+            </button>
+          </div>
         </footer>
       </div>
 
@@ -350,6 +389,13 @@ const VexaShell: React.FC = () => {
 
       <OnboardingModal />
       <NomineeModal />
+      <UniversalCheckoutModal />
+      <AdminSqlModal open={sqlModalOpen} onClose={() => setSqlModalOpen(false)} />
+      <AddArtistModal
+        open={addArtistOpen}
+        onClose={() => setAddArtistOpen(false)}
+        onAdded={(artist) => openTreeForArtist(artist.id)}
+      />
       <ToastStack toasts={toasts} />
     </div>
   );

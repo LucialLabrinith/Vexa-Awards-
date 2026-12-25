@@ -1,8 +1,10 @@
-import React, { useEffect } from 'react';
-import { X, ImagePlus, RefreshCw, Award, Mail, Ticket } from 'lucide-react';
-import { COUNTRY_FLAGS, type Artist } from '../types/vexa';
+import React, { useEffect, useState } from 'react';
+import { X, ImagePlus, RefreshCw, Award, Mail, Ticket, Heart, Share2, Trees } from 'lucide-react';
+import { COUNTRY_FLAGS } from '../types/vexa';
 import { useVexa } from '../context/VexaContext';
 import { HoloCrest } from './HoloCrest';
+import { ArtistTree3D } from './ArtistTree3D';
+import { NomineeSharePosterModal } from './NomineeSharePoster';
 
 export const NomineeModal: React.FC = () => {
   const {
@@ -15,11 +17,21 @@ export const NomineeModal: React.FC = () => {
     castVote,
     wallet,
     letters,
+    isLettersRevealed,
+    letterRevealDate,
+    openTreeForArtist,
     setRoute,
     pushToast,
   } = useVexa();
 
   const artist = artists.find((a) => a.id === selectedArtistId) || null;
+  const [modalTab, setModalTab] = useState<'profile' | 'tree'>('profile');
+  const [shareOpen, setShareOpen] = useState(false);
+
+  useEffect(() => {
+    setModalTab('profile');
+    setShareOpen(false);
+  }, [selectedArtistId]);
 
   useEffect(() => {
     if (!artist) return;
@@ -46,7 +58,7 @@ export const NomineeModal: React.FC = () => {
     (l) => l.artistId === artist.id && l.status === 'Approved' && l.privacy !== 'private'
   );
 
-  const handleVoteTicket = (type: 'free' | 'purchased' | 'subscriber') => {
+  const handleVoteTicket = (type: 'hearts' | 'free' | 'purchased' | 'subscriber') => {
     castVote({
       artistId: artist.id,
       categoryId: artist.is_couple ? 'fav-couple' : 'fav-solo',
@@ -65,7 +77,7 @@ export const NomineeModal: React.FC = () => {
       onClick={() => setSelectedArtistId(null)}
     >
       <div
-        className="relative w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl vexa-panel-gold shadow-2xl grid grid-cols-1 md:grid-cols-12"
+        className="relative w-full max-w-5xl max-h-[92vh] overflow-y-auto rounded-2xl vexa-panel-gold shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -77,6 +89,40 @@ export const NomineeModal: React.FC = () => {
           <X className="h-4 w-4" />
         </button>
 
+        {/* Profile / 3D Wishing Tree Tab Bar */}
+        <div className="flex items-center gap-2 border-b border-[var(--vexa-border)] px-6 pt-4 pb-3 pr-16">
+          <button
+            type="button"
+            onClick={() => setModalTab('profile')}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold cursor-pointer ${
+              modalTab === 'profile'
+                ? 'bg-[#D9B978] text-[#17121F]'
+                : 'border border-[var(--vexa-border)] vexa-text-muted hover:text-[var(--vexa-text)]'
+            }`}
+          >
+            <Award className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Profile &amp; Vote</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setModalTab('tree')}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold cursor-pointer ${
+              modalTab === 'tree'
+                ? 'bg-[#D9B978] text-[#17121F]'
+                : 'border border-[var(--vexa-border)] vexa-text-muted hover:text-[var(--vexa-text)]'
+            }`}
+          >
+            <Trees className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{artist.name}&apos;s 3D Wishing Tree</span>
+          </button>
+        </div>
+
+        {modalTab === 'tree' ? (
+          <div className="p-5 sm:p-6">
+            <ArtistTree3D artist={artist} compact />
+          </div>
+        ) : (
+        <div className="grid grid-cols-1 md:grid-cols-12">
         {/* Left Portrait */}
         <div className="relative md:col-span-5 aspect-[4/5] md:aspect-auto md:min-h-[480px] bg-[#1C1426] overflow-hidden">
           {artist.is_couple && !hasFullCover ? (
@@ -264,8 +310,21 @@ export const NomineeModal: React.FC = () => {
                       key={l.id}
                       className="rounded-lg bg-[var(--vexa-surface)] p-3 border border-[var(--vexa-border)]"
                     >
-                      <p className="font-display text-base font-semibold">{l.title}</p>
-                      <p className="mt-0.5 text-xs vexa-text-muted line-clamp-2">{l.body}</p>
+                      {isLettersRevealed ? (
+                        <>
+                          <p className="font-display text-base font-semibold">{l.title}</p>
+                          <p className="mt-0.5 text-xs vexa-text-muted line-clamp-2">{l.body}</p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="font-display text-base font-semibold text-[#EFD69F]">
+                            🔒 Sealed Fan Letter
+                          </p>
+                          <p className="mt-0.5 text-xs italic vexa-text-muted">
+                            Unlocks on Dec 31st ({new Date(letterRevealDate).toLocaleDateString()})
+                          </p>
+                        </>
+                      )}
                       <p className="mt-1 text-[11px] text-[#D9B978]">
                         {l.privacy === 'anonymous' ? 'Anonymous Fan' : l.signature}
                       </p>
@@ -276,36 +335,72 @@ export const NomineeModal: React.FC = () => {
             </div>
           </div>
 
-          {/* Vote Ticket Actions */}
-          <div className="flex flex-wrap gap-2.5 pt-2">
-            <button
-              type="button"
-              onClick={() => handleVoteTicket('free')}
-              disabled={wallet.freeTickets < 1}
-              className="flex-1 min-w-[140px] h-11 inline-flex items-center justify-center gap-2 rounded-lg bg-[#D9B978] text-[#17121F] text-xs font-semibold hover:bg-[#EFD69F] disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Ticket className="h-4 w-4" aria-hidden="true" />
-              <span>Free Ticket ({wallet.freeTickets})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleVoteTicket('purchased')}
-              disabled={wallet.purchasedTickets < 1}
-              className="flex-1 min-w-[130px] h-11 inline-flex items-center justify-center gap-2 rounded-lg border border-[#B98AE8]/50 bg-[#B98AE8]/12 text-[#B98AE8] text-xs font-semibold hover:bg-[#B98AE8] hover:text-[#17121F] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <span>Paid ({wallet.purchasedTickets})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleVoteTicket('subscriber')}
-              disabled={wallet.subscriberAllowance < 1}
-              className="flex-1 min-w-[130px] h-11 inline-flex items-center justify-center gap-2 rounded-lg border border-[#E88DAF]/50 bg-[#E88DAF]/12 text-[#E88DAF] text-xs font-semibold hover:bg-[#E88DAF] hover:text-[#17121F] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <span>Patron ({wallet.subscriberAllowance})</span>
-            </button>
+          {/* Vote & Share Actions */}
+          <div className="space-y-2.5 pt-2">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => handleVoteTicket('hearts')}
+                disabled={wallet.hearts < 1}
+                className="flex-1 min-w-[140px] h-11 inline-flex items-center justify-center gap-2 rounded-lg bg-[#E88DAF] text-[#17121F] text-xs font-semibold hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Heart className="h-4 w-4" aria-hidden="true" />
+                <span>Vote 1 Heart ({wallet.hearts})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleVoteTicket('free')}
+                disabled={wallet.freeTickets < 1}
+                className="flex-1 min-w-[140px] h-11 inline-flex items-center justify-center gap-2 rounded-lg bg-[#D9B978] text-[#17121F] text-xs font-semibold hover:bg-[#EFD69F] disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Ticket className="h-4 w-4" aria-hidden="true" />
+                <span>Free Ticket ({wallet.freeTickets})</span>
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => handleVoteTicket('purchased')}
+                disabled={wallet.purchasedTickets < 1}
+                className="flex-1 min-w-[110px] h-9 inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#B98AE8]/50 bg-[#B98AE8]/12 text-[#B98AE8] text-xs font-semibold hover:bg-[#B98AE8] hover:text-[#17121F] disabled:opacity-40 cursor-pointer whitespace-nowrap"
+              >
+                <span>Paid ({wallet.purchasedTickets})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleVoteTicket('subscriber')}
+                disabled={wallet.subscriberAllowance < 1}
+                className="flex-1 min-w-[110px] h-9 inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#E88DAF]/50 bg-[#E88DAF]/12 text-[#E88DAF] text-xs font-semibold hover:bg-[#E88DAF] hover:text-[#17121F] disabled:opacity-40 cursor-pointer whitespace-nowrap"
+              >
+                <span>Patron ({wallet.subscriberAllowance})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShareOpen(true)}
+                className="flex-1 min-w-[150px] h-9 inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#D9B978]/55 text-[#EFD69F] text-xs font-semibold hover:bg-[#D9B978] hover:text-[#17121F] cursor-pointer whitespace-nowrap"
+              >
+                <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Share Poster on X</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = artist.id;
+                  setSelectedArtistId(null);
+                  openTreeForArtist(id);
+                }}
+                className="w-full h-10 inline-flex items-center justify-center gap-2 rounded-xl border border-[#16A34A]/70 bg-gradient-to-r from-[#174C3A] to-[#1D5E46] text-[#EFD69F] text-xs font-bold hover:brightness-110 shadow-[0_6px_18px_rgba(22,163,74,0.28)] cursor-pointer"
+              >
+                <span aria-hidden="true">🎄</span>
+                <span>Decorate {artist.name}&apos;s Full-Screen 3D Tree</span>
+              </button>
+            </div>
           </div>
         </div>
+        </div>
+        )}
       </div>
+      <NomineeSharePosterModal artist={shareOpen ? artist : null} onClose={() => setShareOpen(false)} />
     </div>
   );
 };

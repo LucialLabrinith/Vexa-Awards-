@@ -423,10 +423,34 @@ html.vexa-christmas .vexa-cloud-frame {
     0 0 28px -10px rgba(23, 76, 58, 0.48);
 }
 
+/* Hanging Animated Letter Envelopes on Christmas Trees */
+@keyframes vexaEnvelopeSwing {
+  0%,
+  100% {
+    transform: rotate(-4.5deg) translateY(0);
+  }
+  50% {
+    transform: rotate(4.5deg) translateY(-2px);
+  }
+}
+
+.vexa-hanging-envelope {
+  transform-origin: top center;
+  animation: vexaEnvelopeSwing var(--env-dur, 4.6s) ease-in-out var(--env-delay, 0s) infinite;
+  will-change: transform;
+}
+
+.vexa-hanging-envelope:hover,
+.vexa-hanging-envelope:focus-visible {
+  animation-play-state: paused;
+  z-index: 25;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .vexa-card-3d,
   .vexa-holo-sheen,
   .vexa-cloud-float,
+  .vexa-hanging-envelope,
   .vexa-gate-door-left,
   .vexa-gate-door-right,
   .vexa-envelope-flap,

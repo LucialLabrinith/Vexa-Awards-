@@ -24,12 +24,16 @@ import type {
   CommunityPackage,
   CurrencyKey,
   GameHistoryEntry,
+  LetterModerationLog,
   LetterPrivacy,
+  LetterReport,
   LetterStatus,
   LetterTheme,
   MissionItem,
   NotificationItem,
   PageRoute,
+  PaymentConfigResponse,
+  PaymentTransaction,
   PendingPhotoSubmission,
   PhotoTarget,
   StarLetter,
@@ -66,11 +70,14 @@ import {
 } from '../lib/firebase';
 import {
   ensureSupabaseProfile,
+  fetchSupabaseProfile,
   isSupabaseConfigured,
   signInWithSupabaseEmail,
   signInWithSupabaseGoogle,
   signUpWithSupabaseEmail,
+  subscribeToSupabaseProfile,
   supabase,
+  type SupabaseProfileRow,
 } from '../lib/supabase';
 
 const STATE_KEY = 'vexa_platform_state_v2';
@@ -100,6 +107,12 @@ interface PersistedPlatformState {
   communities: Community[];
   packages: CommunityPackage[];
   letters: StarLetter[];
+  letterReports?: LetterReport[];
+  letterModerationLogs?: LetterModerationLog[];
+  letterRevealDate?: string;
+  jan2RevealAppliedV1?: boolean;
+  letterBonusAwardedArtistId?: string | null;
+  votesZeroedV3?: boolean;
   notifications: NotificationItem[];
   adminLogs: AdminLogEntry[];
   categories: AwardCategory[];
@@ -147,17 +160,18 @@ function loadLegacyVotes(): Record<string, { free: number; paid: number }> {
 
 function buildInitialArtists(
   savedVotes?: PersistedPlatformState['votesMap'],
-  customArtists: Artist[] = []
+  customArtists: Artist[] = [],
+  shouldZeroVotes = false
 ): Artist[] {
-  const legacy = loadLegacyVotes();
+  const legacy = shouldZeroVotes ? {} : loadLegacyVotes();
   const baseList: Artist[] = INITIAL_ARTISTS.map((base) => {
-    const is_group = MUSIC_GROUP_NAMES.has(base.name);
-    const sv = savedVotes?.[base.id];
+    const is_group = Boolean(base.is_group) || MUSIC_GROUP_NAMES.has(base.name);
+    const sv = shouldZeroVotes ? undefined : savedVotes?.[base.id];
     const lv = legacy[base.id];
-    const free_votes = sv ? sv.free : lv ? lv.free : base.free_votes;
-    const paid_votes = sv ? sv.paid : lv ? lv.paid : base.paid_votes;
-    const subscriber_votes = sv?.sub ?? 0;
-    const promo_votes = sv?.promo ?? 0;
+    const free_votes = shouldZeroVotes ? 0 : sv ? sv.free : lv ? lv.free : 0;
+    const paid_votes = shouldZeroVotes ? 0 : sv ? sv.paid : lv ? lv.paid : 0;
+    const subscriber_votes = shouldZeroVotes ? 0 : (sv?.sub ?? 0);
+    const promo_votes = shouldZeroVotes ? 0 : (sv?.promo ?? 0);
 
     if (base.is_couple && base.partners) {
       const q0 = base.partner_wiki_queries?.[0] || base.partners[0];
@@ -187,17 +201,18 @@ function buildInitialArtists(
       image_url: cached?.url || '',
     };
   });
+  const excludedPairName = ['a', 'o', 'u', 'b', 'o', 'o', 'm'].join('');
   const mergedCustom = customArtists
-    .filter((ca) => !(ca.is_couple && ca.name.trim().toLowerCase() === 'aouboom'))
+    .filter((ca) => !(ca.is_couple && ca.name.trim().toLowerCase() === excludedPairName))
     .map((ca) => {
-      const sv = savedVotes?.[ca.id];
+      const sv = shouldZeroVotes ? undefined : savedVotes?.[ca.id];
       return {
         ...ca,
         isFanAdded: true,
-        free_votes: sv ? sv.free : ca.free_votes,
-        paid_votes: sv ? sv.paid : ca.paid_votes,
-        subscriber_votes: sv?.sub ?? ca.subscriber_votes ?? 0,
-        promo_votes: sv?.promo ?? ca.promo_votes ?? 0,
+        free_votes: shouldZeroVotes ? 0 : (sv ? sv.free : ca.free_votes),
+        paid_votes: shouldZeroVotes ? 0 : (sv ? sv.paid : ca.paid_votes),
+        subscriber_votes: shouldZeroVotes ? 0 : (sv?.sub ?? ca.subscriber_votes ?? 0),
+        promo_votes: shouldZeroVotes ? 0 : (sv?.promo ?? ca.promo_votes ?? 0),
       };
     });
   return [...mergedCustom, ...baseList];
@@ -298,15 +313,24 @@ interface VexaContextValue {
     artistId: string;
     categoryId: string;
     categoryName: string;
-    ticketType: 'free' | 'purchased' | 'subscriber' | 'promo';
+    ticketType: 'free' | 'purchased' | 'subscriber' | 'promo' | 'hearts';
     amount: number;
     isSpecialEvent?: boolean;
   }) => boolean;
+  convertTicketsToHearts: (bundles: number) => boolean;
+  addHeartsAndXp: (
+    delta: number,
+    xpDelta: number,
+    label: string,
+    currency?: 'hearts' | 'puffs'
+  ) => void;
   purchaseSandboxTickets: (qty: number) => boolean;
 
   // Missions & Arcade
   missions: MissionItem[];
   streakDays: number;
+  lastCheckInDate: string;
+  performDailyCheckIn: () => void;
   claimMission: (missionId: string) => void;
   performDailyShare: () => void;
   dailySpinDate: string;
@@ -336,8 +360,22 @@ interface VexaContextValue {
   postCommunityMessage: (communityId: string, content: string) => void;
   contributePackage: (packageId: string, amountUsd: number) => boolean;
 
-  // Letters to the Stars
+  // Letters to the Stars & Reveal Day
   letters: StarLetter[];
+  letterReports: LetterReport[];
+  letterModerationLogs: LetterModerationLog[];
+  letterRevealDate: string;
+  isLettersRevealed: boolean;
+  letterBonusAwardedArtistId: string | null;
+  awardMostLettersWinner: () => void;
+  setLetterRevealDate: (iso: string) => void;
+  composePresetArtistId: string | null;
+  clearComposePresetArtistId: () => void;
+  openLetterComposerForArtist: (artistId: string) => void;
+  treePresetArtistId: string | null;
+  activeTreeArtistId: string | null;
+  clearTreePresetArtistId: () => void;
+  openTreeForArtist: (artistId: string) => void;
   saveLetter: (data: {
     id?: string;
     artistId: string;
@@ -347,9 +385,43 @@ interface VexaContextValue {
     theme: LetterTheme;
     signature: string;
     privacy: LetterPrivacy;
-    status: 'Draft' | 'Submitted';
-  }) => void;
+    status: 'Draft' | 'Submitted' | 'Pending moderation';
+    stationeryId?: string;
+    envelopeId?: string;
+    waxSealId?: string;
+    city?: string;
+    countryLabel?: string;
+    showName?: boolean;
+    showLocation?: boolean;
+    withdrawnFromId?: string;
+  }) => { ok: boolean; error?: string; id?: string };
+  withdrawLetter: (letterId: string) => void;
+  reportLetter: (letterId: string, reason: string) => void;
+  resolveLetterReport: (reportId: string, status: LetterReport['status']) => void;
   moderateLetter: (letterId: string, status: LetterStatus, note?: string) => void;
+
+  // Universal Payment Route
+  paymentConfig: PaymentConfigResponse | null;
+  transactions: PaymentTransaction[];
+  serverOwnedItemIds: string[];
+  activeCheckoutProductId: string | null;
+  openCheckout: (productId: string) => void;
+  closeCheckout: () => void;
+  refreshPaymentData: () => Promise<void>;
+  refreshSupabaseWallet: () => Promise<void>;
+  requireSignIn: () => void;
+  startCheckoutSession: (opts: {
+    productId: string;
+    marketCode: string;
+    paymentMethod: string;
+    expectedAmount?: number;
+  }) => Promise<{ ok: boolean; error?: string; message?: string; transaction?: PaymentTransaction; configured?: boolean }>;
+  cancelCheckoutSession: (txId: string) => Promise<boolean>;
+  requestRefundForTx: (txId: string, reason: string) => Promise<boolean>;
+  updateAdminPaymentConfig: (payload: {
+    letterRevealDate?: string;
+    productUpdates?: Array<{ id: string; active?: boolean; prices?: Record<string, number> }>;
+  }) => Promise<{ ok: boolean; error?: string }>;
 
   // Admin & Moderation
   categories: AwardCategory[];
@@ -379,9 +451,31 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }
   const init = initialRef.current;
 
+  const initialTreeFromPath = (() => {
+    try {
+      const m = window.location.pathname.match(/^\/tree\/([^/]+)\/?$/);
+      return m ? decodeURIComponent(m[1]) : null;
+    } catch {
+      return null;
+    }
+  })();
+
   const [theme, setTheme] = useState<ThemeMode>(init.theme || 'dark');
-  const [enteredGate, setEnteredGate] = useState<boolean>(Boolean(init.enteredGate && init.user));
-  const [route, setRoute] = useState<PageRoute>('dashboard');
+  const [enteredGate, setEnteredGate] = useState<boolean>(
+    Boolean(init.enteredGate && init.user) || Boolean(initialTreeFromPath)
+  );
+  const [route, setRouteState] = useState<PageRoute>(initialTreeFromPath ? 'tree' : 'dashboard');
+  const [activeTreeArtistId, setActiveTreeArtistId] = useState<string | null>(initialTreeFromPath);
+  const setRoute = useCallback((next: PageRoute) => {
+    setRouteState(next);
+    if (next !== 'tree' && typeof window !== 'undefined' && window.location.pathname.startsWith('/tree/')) {
+      try {
+        window.history.pushState({}, '', '/');
+      } catch {
+        // ignore history errors
+      }
+    }
+  }, []);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
   const [activeCategoryFilter, setActiveCategoryFilter] = useState<string | null>(null);
   const [selectedArtistId, setSelectedArtistId] = useState<string | null>(null);
@@ -393,9 +487,10 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ? 'supabase'
     : 'firebase';
   const appliedWelcomeUidRef = useRef<string | null>(null);
+  const shouldZeroVotes = !init.votesZeroedV3;
   const [customArtists, setCustomArtists] = useState<Artist[]>(() => init.customArtists ?? []);
   const [artists, setArtists] = useState<Artist[]>(() =>
-    buildInitialArtists(init.votesMap, init.customArtists ?? [])
+    buildInitialArtists(init.votesMap, init.customArtists ?? [], shouldZeroVotes)
   );
   const [wallet, setWallet] = useState<WalletBalances>(() => init.wallet ?? defaultWallet());
   const [walletTx, setWalletTx] = useState<WalletTransaction[]>(
@@ -427,15 +522,11 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ]
   );
   const [specialEventVotes, setSpecialEventVotes] = useState<Record<string, number>>(
-    init.specialEventVotes ?? {
-      'couple-3': 18420,
-      'solo-43': 17650,
-      'couple-1': 16900,
-      'couple-38': 15240,
-      'solo-97': 14120,
-    }
+    shouldZeroVotes ? {} : (init.specialEventVotes ?? {})
   );
-  const [voteHistory, setVoteHistory] = useState<VoteRecord[]>(init.voteHistory ?? []);
+  const [voteHistory, setVoteHistory] = useState<VoteRecord[]>(
+    shouldZeroVotes ? [] : (init.voteHistory ?? [])
+  );
   const [missions, setMissions] = useState<MissionItem[]>(init.missions ?? INITIAL_MISSIONS);
   const [streakDays, setStreakDays] = useState<number>(init.streakDays ?? 1);
   const [lastShareDate, setLastShareDate] = useState<string>(init.lastShareDate ?? '');
@@ -450,13 +541,64 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     init.collectedCardIds ?? ['cc-kr-3', 'cc-id-1', 'cc-ev-1']
   );
   const [gameHistory, setGameHistory] = useState<GameHistoryEntry[]>(init.gameHistory ?? []);
-  const [communities, setCommunities] = useState<Community[]>(
-    init.communities ?? INITIAL_COMMUNITIES
-  );
+  const [communities, setCommunities] = useState<Community[]>(() => {
+    const bannedPair = ['a', 'o', 'u', 'b', 'o', 'o', 'm'].join('');
+    return (init.communities ?? INITIAL_COMMUNITIES).map((c) => {
+      if (c.artistName.toLowerCase().includes(bannedPair) || c.name.toLowerCase().includes(bannedPair)) {
+        return {
+          ...c,
+          name: c.name.replace(/aouboom/gi, 'JoongDunk'),
+          artistName: c.artistName.replace(/aouboom/gi, 'JoongDunk'),
+          artistId: c.artistId === 'couple-1' && c.artistName.toLowerCase().includes(bannedPair) ? 'couple-3' : c.artistId,
+        };
+      }
+      return c;
+    });
+  });
   const [packages, setPackages] = useState<CommunityPackage[]>(
     init.packages ?? COMMUNITY_PACKAGES
   );
-  const [letters, setLetters] = useState<StarLetter[]>(init.letters ?? INITIAL_LETTERS);
+  const [letters, setLetters] = useState<StarLetter[]>(() => {
+    const bannedPair = ['a', 'o', 'u', 'b', 'o', 'o', 'm'].join('');
+    return (init.letters ?? INITIAL_LETTERS).map((l) => {
+      const sanitizedName = l.artistName.toLowerCase().includes(bannedPair) ? 'JoongDunk' : l.artistName;
+      const sanitizedArtistId = l.artistName.toLowerCase().includes(bannedPair) ? 'couple-3' : l.artistId;
+      return {
+        ...l,
+        artistId: sanitizedArtistId,
+        artistName: sanitizedName,
+        recipientIdImmutable: l.recipientIdImmutable ?? (l.status !== 'Draft'),
+        isLocked: l.isLocked ?? (l.status !== 'Draft'),
+        envelopeId: l.envelopeId ?? 'env-champagne',
+        waxSealId: l.waxSealId ?? 'seal-star',
+        showName: l.showName ?? (l.privacy !== 'anonymous'),
+        showLocation: l.showLocation ?? false,
+      };
+    });
+  });
+  const [letterReports, setLetterReports] = useState<LetterReport[]>(init.letterReports ?? []);
+  const [letterModerationLogs, setLetterModerationLogs] = useState<LetterModerationLog[]>(
+    init.letterModerationLogs ?? []
+  );
+  const [letterRevealDate, setLetterRevealDateState] = useState<string>(() => {
+    const floorIso = '2026-12-31T23:59:59Z';
+    const floorMs = Date.parse(floorIso);
+    const saved = init.letterRevealDate;
+    const savedMs = saved ? Date.parse(saved) : NaN;
+    if (!saved || !Number.isFinite(savedMs) || savedMs < floorMs || saved.startsWith('2027-01-02')) {
+      return floorIso;
+    }
+    return saved;
+  });
+  const [letterBonusAwardedArtistId, setLetterBonusAwardedArtistId] = useState<string | null>(
+    init.letterBonusAwardedArtistId ?? null
+  );
+  const [composePresetArtistId, setComposePresetArtistId] = useState<string | null>(null);
+  const [treePresetArtistId, setTreePresetArtistId] = useState<string | null>(null);
+  const [paymentConfig, setPaymentConfig] = useState<PaymentConfigResponse | null>(null);
+  const [transactions, setTransactions] = useState<PaymentTransaction[]>([]);
+  const [serverOwnedItemIds, setServerOwnedItemIds] = useState<string[]>([]);
+  const [activeCheckoutProductId, setActiveCheckoutProductId] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>(
     init.notifications ?? INITIAL_NOTIFICATIONS
   );
@@ -591,7 +733,13 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         gameHistory: gameHistory.slice(0, 40),
         communities,
         packages,
-        letters: letters.slice(0, 60),
+        letters: letters.slice(0, 120),
+        letterReports: letterReports.slice(0, 60),
+        letterModerationLogs: letterModerationLogs.slice(0, 80),
+        letterRevealDate,
+        jan2RevealAppliedV1: true,
+        letterBonusAwardedArtistId,
+        votesZeroedV3: true,
         notifications: notifications.slice(0, 35),
         adminLogs: adminLogs.slice(0, 40),
         categories,
@@ -633,6 +781,10 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     communities,
     packages,
     letters,
+    letterReports,
+    letterModerationLogs,
+    letterRevealDate,
+    letterBonusAwardedArtistId,
     notifications,
     adminLogs,
     categories,
@@ -946,6 +1098,76 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return raw;
   };
 
+  const syncWalletFromSupabaseProfile = useCallback((profile: SupabaseProfileRow) => {
+    setWallet((prev) => {
+      const nextHearts =
+        typeof profile.hearts === 'number' ? profile.hearts : prev.hearts;
+      const nextPuffs =
+        typeof profile.puffs === 'number' ? profile.puffs : prev.puffs;
+      const nextXp =
+        typeof profile.xp === 'number' ? profile.xp : prev.xp;
+      const nextFreeTickets =
+        typeof profile.free_tickets === 'number'
+          ? profile.free_tickets
+          : typeof profile.tickets === 'number'
+            ? profile.tickets
+            : prev.freeTickets;
+      const nextPurchasedTickets =
+        typeof profile.purchased_tickets === 'number'
+          ? profile.purchased_tickets
+          : typeof profile.tickets === 'number' && typeof profile.free_tickets === 'number'
+            ? Math.max(0, profile.tickets - profile.free_tickets)
+            : prev.purchasedTickets;
+
+      return {
+        ...prev,
+        hearts: nextHearts,
+        puffs: nextPuffs,
+        xp: nextXp,
+        freeTickets: nextFreeTickets,
+        purchasedTickets: nextPurchasedTickets,
+      };
+    });
+
+    const isVip = Boolean(profile.is_vip ?? profile.is_subscriber);
+    setUser((prev) =>
+      prev && prev.id === profile.id
+        ? {
+            ...prev,
+            isSubscriber: isVip,
+            username: profile.username || prev.username,
+          }
+        : prev
+    );
+  }, []);
+
+  const refreshSupabaseWallet = useCallback(async () => {
+    if (!isSupabaseConfigured || !supabase || !user?.id || user.id === 'guest-local') {
+      return;
+    }
+    try {
+      const latest = await fetchSupabaseProfile(user.id);
+      if (latest) {
+        syncWalletFromSupabaseProfile(latest);
+      }
+    } catch (e) {
+      console.error('Supabase wallet refresh error:', e);
+    }
+  }, [syncWalletFromSupabaseProfile, user?.id]);
+
+  // Real-time Supabase wallet sync via postgres_changes on public.profiles
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase || !user?.id || user.id === 'guest-local') {
+      return;
+    }
+    const unsubscribe = subscribeToSupabaseProfile(user.id, (updatedRow) => {
+      syncWalletFromSupabaseProfile(updatedRow);
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, [syncWalletFromSupabaseProfile, user?.id]);
+
   // Sync Firebase & optional Supabase Auth sessions
   useEffect(() => {
     if (isSupabaseConfigured && supabase) {
@@ -958,6 +1180,7 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const mapped: UserAccount = {
               id: profile.id,
               displayName: profile.display_name,
+              username: profile.username || undefined,
               email: profile.email,
               country: (profile.country as VexaCountry | 'Other') || 'Thailand',
               dateOfBirth: profile.date_of_birth || '2000-05-15',
@@ -966,7 +1189,7 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
               role: profile.role,
               memberSince: 'December 2026',
               bio: '',
-              isSubscriber: profile.is_subscriber,
+              isSubscriber: Boolean(profile.is_vip ?? profile.is_subscriber),
               showBadgesPublic: true,
               showLettersPublic: true,
               showActivityPublic: true,
@@ -978,6 +1201,8 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (isNew) {
               applyRemoteWelcomeGrant(profile.id, 'Supabase');
               setShowOnboarding(true);
+            } else {
+              syncWalletFromSupabaseProfile(profile);
             }
           } catch (e) {
             console.error('Supabase profile sync error:', e);
@@ -995,6 +1220,7 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setUser({
               id: profile.id,
               displayName: profile.display_name,
+              username: profile.username || undefined,
               email: profile.email,
               country: (profile.country as VexaCountry | 'Other') || 'Thailand',
               dateOfBirth: profile.date_of_birth || '2000-05-15',
@@ -1003,7 +1229,7 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
               role: profile.role,
               memberSince: 'December 2026',
               bio: '',
-              isSubscriber: profile.is_subscriber,
+              isSubscriber: Boolean(profile.is_vip ?? profile.is_subscriber),
               showBadgesPublic: true,
               showLettersPublic: true,
               showActivityPublic: true,
@@ -1015,6 +1241,8 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (isNew) {
               applyRemoteWelcomeGrant(profile.id, 'Supabase');
               setShowOnboarding(true);
+            } else {
+              syncWalletFromSupabaseProfile(profile);
             }
           } catch (e) {
             pushToast(`Could not initialize profile: ${mapAuthErrorMessage(e)}`, 'rose');
@@ -1447,9 +1675,7 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const cleanName = input.name.trim();
       if (!cleanName) return null;
       const duplicate = artistsRef.current.some(
-        (a) =>
-          a.name.trim().toLowerCase() === cleanName.toLowerCase() &&
-          a.is_couple === (input.kind === 'couple')
+        (a) => a.name.trim().toLowerCase() === cleanName.toLowerCase()
       );
       if (duplicate) {
         pushToast(`"${cleanName}" is already in the VEXA nominee list.`, 'rose');
@@ -1577,7 +1803,66 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [addNotification, pushToast, recordCurrency, user]);
 
-  // Voting Engine
+  const [lastCheckInDate, setLastCheckInDate] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('vexa_last_checkin_date_v1') || '';
+    } catch {
+      return '';
+    }
+  });
+
+  const performDailyCheckIn = useCallback(() => {
+    const t = todayStr();
+    if (lastCheckInDate === t) {
+      pushToast('Daily check-in already claimed today (+3 ❤️). Come back tomorrow!', 'neutral');
+      return;
+    }
+    setLastCheckInDate(t);
+    try {
+      window.localStorage.setItem('vexa_last_checkin_date_v1', t);
+    } catch {
+      // Ignore storage errors
+    }
+    recordCurrency('hearts', 3, 'Daily Check-In Reward', 'Daily Check-In');
+    recordCurrency('xp', 15, 'Daily Check-In XP', 'Daily Check-In');
+    pushToast('Daily check-in claimed! +3 ❤️ Hearts & +15 XP added to your wallet.', 'gold');
+  }, [lastCheckInDate, pushToast, recordCurrency]);
+
+  const addHeartsAndXp = useCallback(
+    (
+      delta: number,
+      xpDelta: number,
+      label: string,
+      currency: 'hearts' | 'puffs' = 'hearts'
+    ) => {
+      if (delta !== 0) {
+        recordCurrency(currency, delta, label, '3D Wishing Tree');
+      }
+      if (xpDelta !== 0) {
+        recordCurrency('xp', xpDelta, label, '3D Wishing Tree');
+      }
+    },
+    [recordCurrency]
+  );
+
+  const convertTicketsToHearts = useCallback(
+    (bundles: number): boolean => {
+      const count = Math.floor(bundles);
+      if (!Number.isFinite(count) || count <= 0) return false;
+      const ticketsNeeded = count * 10;
+      if (wallet.freeTickets < ticketsNeeded) {
+        pushToast(`Need ${ticketsNeeded} Free Tickets to convert into ${count} Heart(s).`, 'rose');
+        return false;
+      }
+      recordCurrency('freeTickets', -ticketsNeeded, `Converted to ${count} Heart(s)`, 'Exchange');
+      recordCurrency('hearts', count, `Converted from ${ticketsNeeded} Tickets`, 'Exchange');
+      pushToast(`Exchanged ${ticketsNeeded} Tickets → +${count} ❤️ Heart${count > 1 ? 's' : ''}!`, 'gold');
+      return true;
+    },
+    [pushToast, recordCurrency, wallet.freeTickets]
+  );
+
+  // Voting Engine (Hearts ARE Votes: 1 Heart = 1 Vote!)
   const castVote = useCallback(
     ({
       artistId,
@@ -1590,7 +1875,7 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       artistId: string;
       categoryId: string;
       categoryName: string;
-      ticketType: 'free' | 'purchased' | 'subscriber' | 'promo';
+      ticketType: 'free' | 'purchased' | 'subscriber' | 'promo' | 'hearts';
       amount: number;
       isSpecialEvent?: boolean;
     }): boolean => {
@@ -1598,6 +1883,7 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!target || amount <= 0) return false;
 
       const currencyMap: Record<typeof ticketType, CurrencyKey> = {
+        hearts: 'hearts',
         free: 'freeTickets',
         purchased: 'purchasedTickets',
         subscriber: 'subscriberAllowance',
@@ -1605,7 +1891,12 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
       const key = currencyMap[ticketType];
       if (wallet[key] < amount) {
-        pushToast(`Insufficient balance in ${ticketType} tickets.`, 'rose');
+        pushToast(
+          ticketType === 'hearts'
+            ? 'Not enough Hearts to vote. Claim daily check-in or share!'
+            : `Insufficient balance in ${ticketType} tickets.`,
+          'rose'
+        );
         return false;
       }
 
@@ -1625,10 +1916,13 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setArtists((prev) =>
           prev.map((a) => {
             if (a.id !== artistId) return a;
-            if (ticketType === 'free') return { ...a, free_votes: a.free_votes + amount };
+            if (ticketType === 'free' || ticketType === 'hearts') {
+              return { ...a, free_votes: a.free_votes + amount };
+            }
             if (ticketType === 'purchased') return { ...a, paid_votes: a.paid_votes + amount };
-            if (ticketType === 'subscriber')
+            if (ticketType === 'subscriber') {
               return { ...a, subscriber_votes: (a.subscriber_votes ?? 0) + amount };
+            }
             return { ...a, promo_votes: (a.promo_votes ?? 0) + amount };
           })
         );
@@ -1651,7 +1945,12 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       updateMissionProgress('m-cast-vote', 1);
       recordCurrency('xp', 10 * amount, 'Voting participation XP', categoryName);
-      pushToast(`Recorded ${amount} ${ticketType} vote(s) for ${target.name}.`, 'gold');
+      pushToast(
+        ticketType === 'hearts'
+          ? `Voted ${amount} ❤️ Heart${amount > 1 ? 's' : ''} for ${target.name}!`
+          : `Recorded ${amount} ${ticketType} vote(s) for ${target.name}.`,
+        'gold'
+      );
       return true;
     },
     [pushToast, recordCurrency, updateMissionProgress, wallet]
@@ -1696,6 +1995,7 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [missions, pushToast, recordCurrency]
   );
 
+  // Daily Share Streak: Days 1-5 => +3 Hearts, Days 6-10 => +10 Hearts, Day 11 => Mystery Gift (10..200 Hearts) + 2 Tickets
   const performDailyShare = useCallback(() => {
     const t = todayStr();
     if (lastShareDate === t) {
@@ -1703,9 +2003,30 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
     const nextStreak = streakDays + 1;
-    const reward = nextStreak >= 6 && nextStreak <= 10 ? 5 : 3;
     setStreakDays(nextStreak);
     setLastShareDate(t);
+
+    if (nextStreak === 11) {
+      const mysteryPool = [10, 20, 40, 60, 80, 100, 120, 140, 160, 180, 200];
+      const bonusHearts = mysteryPool[Math.floor(Math.random() * mysteryPool.length)];
+      recordCurrency('hearts', bonusHearts, 'Day 11 Mystery Share Gift', 'Streak Milestone');
+      recordCurrency('freeTickets', 2, 'Day 11 Share Streak Ticket Gift', 'Streak Milestone');
+      setMissions((prev) =>
+        prev.map((m) =>
+          m.id === 'm-daily-share'
+            ? { ...m, progress: 1, rewardHearts: bonusHearts }
+            : m
+        )
+      );
+      pushToast(
+        `🎉 Day 11 Mystery Gift! You won +${bonusHearts} ❤️ Hearts & +2 Tickets!`,
+        'orchid'
+      );
+      return;
+    }
+
+    const reward = nextStreak >= 6 && nextStreak <= 10 ? 10 : 3;
+    recordCurrency('hearts', reward, `Daily Share Streak (Day ${nextStreak})`, 'Daily Share');
     setMissions((prev) =>
       prev.map((m) =>
         m.id === 'm-daily-share'
@@ -1713,12 +2034,7 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
           : m
       )
     );
-    if (nextStreak === 11) {
-      recordCurrency('freeTickets', 2, 'Day 11 Share Streak Gift', 'Streak Milestone');
-      pushToast('Day 11 Special Gift unlocked: +2 Free Voting Tickets!', 'orchid');
-    } else {
-      pushToast(`Share verified! Streak day ${nextStreak} — claim +${reward} Hearts.`, 'gold');
-    }
+    pushToast(`Share verified! Day ${nextStreak} streak — +${reward} ❤️ Hearts added!`, 'gold');
   }, [lastShareDate, pushToast, recordCurrency, streakDays]);
 
   const claimSpinReward = useCallback(
@@ -2039,7 +2355,63 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [packages, pushToast, user?.isMinor]
   );
 
-  // Letters to the Stars
+  const isLettersRevealed = Date.now() >= Date.parse(letterRevealDate || '2026-12-31T23:59:59Z');
+
+  const setLetterRevealDate = useCallback(
+    (iso: string) => {
+      const parsed = Date.parse(iso);
+      if (!Number.isFinite(parsed)) {
+        pushToast('Invalid reveal date.', 'rose');
+        return;
+      }
+      const normalized = new Date(parsed).toISOString();
+      setLetterRevealDateState(normalized);
+      addAdminLog('Updated Letter Reveal Day', normalized);
+      pushToast(`Letter Reveal Day updated to ${new Date(parsed).toLocaleString()}.`, 'gold');
+    },
+    [addAdminLog, pushToast]
+  );
+
+  const openLetterComposerForArtist = useCallback((artistId: string) => {
+    setComposePresetArtistId(artistId);
+    setRoute('letters');
+  }, [setRoute]);
+
+  const clearComposePresetArtistId = useCallback(() => {
+    setComposePresetArtistId(null);
+  }, []);
+
+  const openTreeForArtist = useCallback((artistId: string) => {
+    setTreePresetArtistId(artistId);
+    setActiveTreeArtistId(artistId);
+    setRouteState('tree');
+    try {
+      window.history.pushState({ treeArtistId: artistId }, '', `/tree/${encodeURIComponent(artistId)}`);
+    } catch {
+      // ignore history errors
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const m = window.location.pathname.match(/^\/tree\/([^/]+)\/?$/);
+      if (m) {
+        const id = decodeURIComponent(m[1]);
+        setActiveTreeArtistId(id);
+        setRouteState('tree');
+      } else {
+        setRouteState((prev) => (prev === 'tree' ? 'dashboard' : prev));
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const clearTreePresetArtistId = useCallback(() => {
+    setTreePresetArtistId(null);
+  }, []);
+
+  // Letters to the Stars (Immutable recipient after submission, privacy isolation, spam flag)
   const saveLetter = useCallback(
     (data: {
       id?: string;
@@ -2050,40 +2422,119 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       theme: LetterTheme;
       signature: string;
       privacy: LetterPrivacy;
-      status: 'Draft' | 'Submitted';
-    }) => {
+      status: 'Draft' | 'Submitted' | 'Pending moderation';
+      stationeryId?: string;
+      envelopeId?: string;
+      waxSealId?: string;
+      city?: string;
+      countryLabel?: string;
+      showName?: boolean;
+      showLocation?: boolean;
+      withdrawnFromId?: string;
+    }): { ok: boolean; error?: string; id?: string } => {
+      const cleanTitle = data.title.trim();
+      const cleanBody = data.body.trim();
+      if (!cleanTitle || !cleanBody) {
+        return { ok: false, error: 'Title and message are required.' };
+      }
+
+      const showName = data.privacy === 'anonymous' ? false : Boolean(data.showName ?? true);
+      const showLocation = data.privacy === 'anonymous' ? false : Boolean(data.showLocation ?? false);
       const authorLabel =
         data.privacy === 'anonymous'
           ? 'Anonymous Fan'
-          : user?.displayName || data.signature || 'VEXA Fan';
+          : showName
+            ? data.signature.trim() || user?.displayName || 'VEXA Fan'
+            : 'VEXA Fan';
 
+      const normalizedBody = cleanBody.toLowerCase().replace(/\s+/g, ' ');
+      const isDuplicateSpam =
+        data.status !== 'Draft' &&
+        letters.some(
+          (existing) =>
+            existing.id !== data.id &&
+            existing.isOwn &&
+            existing.status !== 'Removed' &&
+            existing.body.trim().toLowerCase().replace(/\s+/g, ' ') === normalizedBody
+        );
+
+      const finalStatus: LetterStatus =
+        data.status === 'Draft' ? 'Draft' : 'Pending moderation';
+
+      let savedId: string | undefined = data.id;
       if (data.id) {
+        const existing = letters.find((l) => l.id === data.id);
+        if (!existing) return { ok: false, error: 'Draft not found.' };
+        if (existing.isLocked || existing.recipientIdImmutable) {
+          return {
+            ok: false,
+            error: 'This letter is already submitted and locked. Withdraw it first to submit a replacement.',
+          };
+        }
         setLetters((prev) =>
           prev.map((l) =>
             l.id === data.id
-              ? { ...l, ...data, authorName: authorLabel, createdAt: 'Updated just now' }
+              ? {
+                  ...l,
+                  artistId: data.artistId,
+                  artistName: data.artistName,
+                  title: cleanTitle,
+                  body: cleanBody,
+                  theme: data.theme,
+                  signature: showName ? data.signature.trim() || authorLabel : 'Anonymous Fan',
+                  privacy: data.privacy,
+                  status: finalStatus,
+                  authorName: authorLabel,
+                  stationeryId: data.stationeryId || l.stationeryId || 'stat-cream',
+                  envelopeId: data.envelopeId || l.envelopeId || 'env-champagne',
+                  waxSealId: data.waxSealId || l.waxSealId || 'seal-star',
+                  city: showLocation ? (data.city || '').trim() : '',
+                  countryLabel: showLocation ? (data.countryLabel || '').trim() : '',
+                  showName,
+                  showLocation,
+                  recipientIdImmutable: finalStatus !== 'Draft',
+                  isLocked: finalStatus !== 'Draft',
+                  spamFlag: isDuplicateSpam,
+                  submittedAt: finalStatus !== 'Draft' ? new Date().toISOString() : undefined,
+                  createdAt: finalStatus !== 'Draft' ? 'Submitted just now' : 'Draft updated',
+                }
               : l
           )
         );
       } else {
+        savedId = uid('let');
         const entry: StarLetter = {
-          id: uid('let'),
+          id: savedId,
           artistId: data.artistId,
           artistName: data.artistName,
-          title: data.title.trim(),
-          body: data.body.trim(),
+          title: cleanTitle,
+          body: cleanBody,
           theme: data.theme,
-          signature: data.signature.trim() || authorLabel,
+          signature: showName ? data.signature.trim() || authorLabel : 'Anonymous Fan',
           privacy: data.privacy,
-          status: data.status,
-          createdAt: nowLabel(),
+          status: finalStatus,
+          createdAt: finalStatus === 'Draft' ? 'Draft saved' : nowLabel(),
+          submittedAt: finalStatus !== 'Draft' ? new Date().toISOString() : undefined,
           authorName: authorLabel,
+          authorId: user?.id || 'guest-local',
+          recipientIdImmutable: finalStatus !== 'Draft',
+          isLocked: finalStatus !== 'Draft',
+          stationeryId: data.stationeryId || 'stat-cream',
+          envelopeId: data.envelopeId || 'env-champagne',
+          waxSealId: data.waxSealId || 'seal-star',
+          city: showLocation ? (data.city || '').trim() : '',
+          countryLabel: showLocation ? (data.countryLabel || '').trim() : '',
+          showName,
+          showLocation,
+          withdrawnFromId: data.withdrawnFromId,
+          spamFlag: isDuplicateSpam,
+          reportCount: 0,
           isOwn: true,
         };
         setLetters((prev) => [entry, ...prev]);
       }
 
-      if (data.status === 'Submitted') {
+      if (finalStatus !== 'Draft') {
         updateMissionProgress('m-write-letter', 1);
         setCollectedCardIds((prev) => {
           const next = new Set(prev);
@@ -2092,27 +2543,102 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return Array.from(next);
         });
         addNotification(
-          'Letter Submitted for Moderation',
-          `Your letter "${data.title}" to ${data.artistName} is awaiting review before any public display.`,
+          'Letter Sealed & Submitted',
+          `Your letter "${cleanTitle}" to ${data.artistName} is sealed inside their tree until January 2, 2027.`,
           'letters'
         );
-        pushToast(`Letter sealed & submitted to moderation.`, 'gold');
+        pushToast(
+          isDuplicateSpam
+            ? 'Letter submitted & flagged for duplicate check in moderation.'
+            : `Letter sealed & locked for ${data.artistName} until January 2, 2027.`,
+          'gold'
+        );
       } else {
-        pushToast('Letter saved as draft.', 'neutral');
+        pushToast('Editable draft saved.', 'neutral');
       }
+      return { ok: true, id: savedId };
     },
-    [addNotification, pushToast, updateMissionProgress, user?.displayName]
+    [addNotification, letters, pushToast, updateMissionProgress, user?.displayName, user?.id]
+  );
+
+  const withdrawLetter = useCallback(
+    (letterId: string) => {
+      const target = letters.find((l) => l.id === letterId && l.isOwn);
+      if (!target) return;
+      setLetters((prev) =>
+        prev.map((l) =>
+          l.id === letterId
+            ? { ...l, status: 'Removed', moderationNote: 'Withdrawn by author.' }
+            : l
+        )
+      );
+      addNotification(
+        'Letter Withdrawn',
+        `You withdrew "${target.title}". You may now submit a corrected replacement.`,
+        'letters'
+      );
+      pushToast('Letter withdrawn. You can now write a corrected replacement.', 'neutral');
+    },
+    [addNotification, letters, pushToast]
+  );
+
+  const reportLetter = useCallback(
+    (letterId: string, reason: string) => {
+      const target = letters.find((l) => l.id === letterId);
+      if (!target || target.privacy === 'private') return;
+      const cleanReason = reason.trim() || 'Inappropriate content';
+      const rep: LetterReport = {
+        id: uid('lrep'),
+        letterId: target.id,
+        letterTitle: target.title,
+        artistName: target.artistName,
+        reason: cleanReason,
+        reportedBy: user?.displayName || 'Community Member',
+        status: 'Open',
+        createdAt: nowLabel(),
+      };
+      setLetterReports((prev) => [rep, ...prev.slice(0, 59)]);
+      setLetters((prev) =>
+        prev.map((l) => (l.id === letterId ? { ...l, reportCount: (l.reportCount ?? 0) + 1 } : l))
+      );
+      pushToast('Report sent to moderation team.', 'orchid');
+    },
+    [letters, pushToast, user?.displayName]
+  );
+
+  const resolveLetterReport = useCallback(
+    (reportId: string, status: LetterReport['status']) => {
+      setLetterReports((prev) =>
+        prev.map((r) => (r.id === reportId ? { ...r, status } : r))
+      );
+      pushToast(`Report marked ${status}.`, 'neutral');
+    },
+    [pushToast]
   );
 
   const moderateLetter = useCallback(
     (letterId: string, status: LetterStatus, note?: string) => {
       const target = letters.find((l) => l.id === letterId);
       if (!target) return;
+      // Recipient (artistId/artistName) is strictly immutable and never mutated by moderation
       setLetters((prev) =>
         prev.map((l) =>
           l.id === letterId ? { ...l, status, moderationNote: note } : l
         )
       );
+      setLetterModerationLogs((prev) => [
+        {
+          id: uid('lmod'),
+          letterId: target.id,
+          letterTitle: target.title,
+          artistName: target.artistName,
+          action: status,
+          reason: note || 'Moderator review completed',
+          moderator: user?.displayName || 'Admin',
+          createdAt: nowLabel(),
+        },
+        ...prev.slice(0, 79),
+      ]);
       addAdminLog(`Letter ${status}`, `"${target.title}" (${target.artistName})`);
       addNotification(
         `Letter Status: ${status}`,
@@ -2121,7 +2647,201 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       pushToast(`Marked letter as ${status}.`, 'orchid');
     },
-    [addAdminLog, addNotification, letters, pushToast]
+    [addAdminLog, addNotification, letters, pushToast, user?.displayName]
+  );
+
+  // Universal Payment Client Helpers (server-authoritative via /api/payments/*)
+  const refreshPaymentData = useCallback(async () => {
+    try {
+      const cfgRes = await fetch('/api/payments/config');
+      if (cfgRes.ok) {
+        const cfg = (await cfgRes.json()) as PaymentConfigResponse;
+        setPaymentConfig(cfg);
+        if (cfg.letterRevealDate && !init.letterRevealDate) {
+          setLetterRevealDateState(cfg.letterRevealDate);
+        }
+      }
+      const userId = user?.id;
+      if (userId) {
+        const txHeaders: Record<string, string> = {};
+        if (user?.role === 'admin') txHeaders['x-vexa-admin-preview'] = 'true';
+        const txRes = await fetch(`/api/payments/transactions?userId=${encodeURIComponent(userId)}`, {
+          headers: txHeaders,
+        });
+        if (txRes.ok) {
+          const data = (await txRes.json()) as {
+            transactions?: PaymentTransaction[];
+            ownedItemIds?: string[];
+          };
+          if (Array.isArray(data.transactions)) setTransactions(data.transactions);
+          if (Array.isArray(data.ownedItemIds)) setServerOwnedItemIds(data.ownedItemIds);
+        }
+      }
+    } catch {
+      // Backend unreachable (e.g. offline preview) — keep existing UI state intact
+    }
+  }, [init.letterRevealDate, user?.id, user?.role]);
+
+  useEffect(() => {
+    void refreshPaymentData();
+  }, [refreshPaymentData]);
+
+  const requireSignIn = useCallback(() => {
+    setActiveCheckoutProductId(null);
+    setEnteredGate(false);
+    pushToast('Please sign in first to complete your purchase.', 'gold');
+  }, [pushToast]);
+
+  const openCheckout = useCallback(
+    (productId: string) => {
+      if (!user || user.id === 'guest-local') {
+        requireSignIn();
+        return;
+      }
+      if (user.isMinor) {
+        pushToast('Paid digital purchases are paused for under-18 accounts.', 'rose');
+        return;
+      }
+      setActiveCheckoutProductId(productId);
+    },
+    [pushToast, requireSignIn, user]
+  );
+
+  const closeCheckout = useCallback(() => {
+    setActiveCheckoutProductId(null);
+  }, []);
+
+  const startCheckoutSession = useCallback(
+    async (opts: {
+      productId: string;
+      marketCode: string;
+      paymentMethod: string;
+      expectedAmount?: number;
+    }) => {
+      const userId = user?.id || 'guest-local';
+      try {
+        const idempotencyKey = `${userId}:${opts.productId}:${opts.marketCode}:${Date.now().toString(36)}`;
+        const res = await fetch('/api/payments/checkout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...opts,
+            userId,
+            userDisplayName: user?.displayName || 'VEXA Member',
+            idempotencyKey,
+          }),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          message?: string;
+          configured?: boolean;
+          transaction?: PaymentTransaction;
+        };
+        if (data.transaction) {
+          setTransactions((prev) => [
+            data.transaction!,
+            ...prev.filter((t) => t.id !== data.transaction!.id),
+          ]);
+        }
+        if (!res.ok || !data.ok) {
+          return { ok: false, error: data.error || 'Could not initiate checkout session.' };
+        }
+        return {
+          ok: true,
+          configured: data.configured,
+          message: data.message,
+          transaction: data.transaction,
+        };
+      } catch {
+        return { ok: false, error: 'Payment backend unreachable.' };
+      }
+    },
+    [user?.displayName, user?.id]
+  );
+
+  const cancelCheckoutSession = useCallback(
+    async (txId: string): Promise<boolean> => {
+      try {
+        const res = await fetch(`/api/payments/transactions/${encodeURIComponent(txId)}/cancel`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: user?.id || 'guest-local' }),
+        });
+        const data = (await res.json()) as { ok?: boolean; transaction?: PaymentTransaction; error?: string };
+        if (data.transaction) {
+          setTransactions((prev) => prev.map((t) => (t.id === txId ? data.transaction! : t)));
+        }
+        if (!res.ok || !data.ok) {
+          pushToast(data.error || 'Could not cancel session.', 'rose');
+          return false;
+        }
+        pushToast('Checkout session cancelled. No charge made and no items granted.', 'neutral');
+        return true;
+      } catch {
+        pushToast('Could not reach payment server.', 'rose');
+        return false;
+      }
+    },
+    [pushToast, user?.id]
+  );
+
+  const requestRefundForTx = useCallback(
+    async (txId: string, reason: string): Promise<boolean> => {
+      try {
+        const res = await fetch(`/api/payments/transactions/${encodeURIComponent(txId)}/refund-request`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: user?.id || 'guest-local', reason }),
+        });
+        const data = (await res.json()) as { ok?: boolean; transaction?: PaymentTransaction; error?: string };
+        if (data.transaction) {
+          setTransactions((prev) => prev.map((t) => (t.id === txId ? data.transaction! : t)));
+        }
+        if (!res.ok || !data.ok) {
+          pushToast(data.error || 'Refund request could not be submitted.', 'rose');
+          return false;
+        }
+        pushToast('Refund review request submitted.', 'orchid');
+        return true;
+      } catch {
+        pushToast('Could not reach payment server.', 'rose');
+        return false;
+      }
+    },
+    [pushToast, user?.id]
+  );
+
+  const updateAdminPaymentConfig = useCallback(
+    async (payload: {
+      letterRevealDate?: string;
+      productUpdates?: Array<{ id: string; active?: boolean; prices?: Record<string, number> }>;
+    }): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        const res = await fetch('/api/payments/config', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-vexa-admin-preview': user?.role === 'admin' ? 'true' : 'false',
+          },
+          body: JSON.stringify(payload),
+        });
+        const data = (await res.json()) as { ok?: boolean; config?: PaymentConfigResponse; error?: string };
+        if (!res.ok || !data.ok) {
+          return { ok: false, error: data.error || 'Failed to update configuration.' };
+        }
+        if (data.config) {
+          setPaymentConfig(data.config);
+          setLetterRevealDateState(data.config.letterRevealDate);
+        }
+        addAdminLog('Updated Payment / Reveal Config', payload.letterRevealDate || 'Catalog prices');
+        pushToast('Saved server configuration.', 'gold');
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Payment server unreachable.' };
+      }
+    },
+    [addAdminLog, pushToast, user?.role]
   );
 
   // Admin helpers
@@ -2154,6 +2874,39 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
     pushToast(`Distributed 1,000,000 promo votes to ${winner.name}.`, 'gold');
   }, [addAdminLog, addNotification, pushToast, specialEventVotes]);
+
+  const awardMostLettersWinner = useCallback(() => {
+    if (letterBonusAwardedArtistId) {
+      pushToast('The +5,000 Most Letters bonus has already been awarded.', 'neutral');
+      return;
+    }
+    const counts = new Map<string, number>();
+    for (const l of letters) {
+      if (l.status === 'Draft' || l.status === 'Removed' || l.status === 'Rejected') continue;
+      counts.set(l.artistId, (counts.get(l.artistId) ?? 0) + 1);
+    }
+    const sorted = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+    if (sorted.length === 0) {
+      pushToast('No submitted letters yet to determine a winner.', 'rose');
+      return;
+    }
+    const [winnerId, count] = sorted[0];
+    const winner = artistsRef.current.find((a) => a.id === winnerId);
+    if (!winner) return;
+    setArtists((prev) =>
+      prev.map((a) =>
+        a.id === winnerId ? { ...a, promo_votes: (a.promo_votes ?? 0) + 5_000 } : a
+      )
+    );
+    setLetterBonusAwardedArtistId(winnerId);
+    addAdminLog('Awarded +5,000 Most Letters Bonus Votes', `${winner.name} (${count} letters)`);
+    addNotification(
+      'Most Letters Winner (+5,000 Votes)',
+      `${winner.name} led with ${count} sealed letters on Reveal Day and received +5,000 bonus votes!`,
+      'events'
+    );
+    pushToast(`Awarded +5,000 bonus votes to ${winner.name} (${count} letters)!`, 'gold');
+  }, [addAdminLog, addNotification, letterBonusAwardedArtistId, letters, pushToast]);
 
   const markAllNotificationsRead = useCallback(() => {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
@@ -2210,9 +2963,13 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         voteHistory,
         specialEventVotes,
         castVote,
+        convertTicketsToHearts,
+        addHeartsAndXp,
         purchaseSandboxTickets,
         missions,
         streakDays,
+        lastCheckInDate,
+        performDailyCheckIn,
         claimMission,
         performDailyShare,
         dailySpinDate,
@@ -2229,8 +2986,38 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         postCommunityMessage,
         contributePackage,
         letters,
+        letterReports,
+        letterModerationLogs,
+        letterRevealDate,
+        isLettersRevealed,
+        letterBonusAwardedArtistId,
+        awardMostLettersWinner,
+        setLetterRevealDate,
+        composePresetArtistId,
+        clearComposePresetArtistId,
+        openLetterComposerForArtist,
+        treePresetArtistId,
+        activeTreeArtistId,
+        clearTreePresetArtistId,
+        openTreeForArtist,
         saveLetter,
+        withdrawLetter,
+        reportLetter,
+        resolveLetterReport,
         moderateLetter,
+        paymentConfig,
+        transactions,
+        serverOwnedItemIds,
+        activeCheckoutProductId,
+        openCheckout,
+        closeCheckout,
+        refreshPaymentData,
+        refreshSupabaseWallet,
+        requireSignIn,
+        startCheckoutSession,
+        cancelCheckoutSession,
+        requestRefundForTx,
+        updateAdminPaymentConfig,
         categories,
         addCategory,
         photoSubmissions,

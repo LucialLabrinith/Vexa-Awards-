@@ -170,5 +170,148 @@ service cloud.firestore {
 
       allow delete: if false;
     }
+
+    // ---- Locked Fan Letters (immutable recipientId/authorId after submission, private isolation) ----
+    function isValidLetter(data) {
+      return (
+        data.keys().hasAll([
+          'letterId',
+          'recipientId',
+          'authorId',
+          'title',
+          'body',
+          'privacyMode',
+          'status',
+          'isLocked',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.letterId is string && data.letterId.size() >= 1 && data.letterId.size() <= 128 &&
+        data.recipientId is string && data.recipientId.size() >= 1 && data.recipientId.size() <= 80 &&
+        data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 3000 &&
+        (data.privacyMode == 'public' || data.privacyMode == 'anonymous' || data.privacyMode == 'private') &&
+        (data.status == 'Draft' || data.status == 'Submitted' || data.status == 'Pending moderation' || data.status == 'Approved' || data.status == 'Rejected' || data.status == 'Removed') &&
+        data.isLocked is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp
+      );
+    }
+
+    match /letters/{letterId} {
+      // Private letters are strictly restricted to owner or admin.
+      // Public and anonymous letters are publicly readable ONLY once Approved.
+      allow get: if isValidId(letterId) && (
+        (existing().status == 'Approved' && existing().privacyMode in ['public', 'anonymous']) ||
+        (isSignedIn() && (existing().authorId == request.auth.uid || isAdmin()))
+      );
+      allow list: if (
+        (existing().status == 'Approved' && existing().privacyMode in ['public', 'anonymous']) ||
+        isAdmin() ||
+        (isSignedIn() && existing().authorId == request.auth.uid)
+      );
+
+      allow create: if isValidId(letterId)
+        && isSignedIn()
+        && isValidLetter(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().letterId == letterId
+        && (incoming().status == 'Draft' || incoming().status == 'Pending moderation' || incoming().status == 'Submitted')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      // Strictly lock recipientId & authorId after submission; moderators can NEVER mutate recipientId.
+      allow update: if isValidId(letterId)
+        && isSignedIn()
+        && isValidLetter(incoming())
+        && incoming().letterId == existing().letterId
+        && incoming().authorId == existing().authorId
+        && incoming().recipientId == existing().recipientId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'moderationNote', 'updatedAt'])) ||
+          (
+            existing().authorId == request.auth.uid && (
+              // Editable only while Draft
+              (existing().status == 'Draft' && existing().isLocked == false) ||
+              // Author may withdraw their own submitted letter
+              (incoming().status == 'Removed' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'moderationNote', 'updatedAt']))
+            )
+          )
+        );
+
+      allow delete: if isValidId(letterId) && isSignedIn() && existing().authorId == request.auth.uid && existing().status == 'Draft';
+    }
+
+    // ---- Letter Reports ----
+    match /letterReports/{reportId} {
+      allow read: if isAdmin();
+      allow create: if isValidId(reportId)
+        && isSignedIn()
+        && incoming().reporterId == request.auth.uid
+        && incoming().reason is string
+        && incoming().reason.size() >= 3
+        && incoming().reason.size() <= 240
+        && incoming().status == 'Open'
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // ---- Letter Moderation Logs (append-only admin audit trail) ----
+    match /letterModerationLogs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && incoming().moderatorId == request.auth.uid && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // ---- Non-secret Payment Config & Product Catalog ----
+    match /paymentConfig/{configId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /products/{productId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // ---- Server-Managed Transactions & Webhook Logs (client writes strictly denied) ----
+    match /transactions/{txId} {
+      allow get: if isValidId(txId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    match /webhookLogs/{logId} {
+      allow read: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // ---- Communal Per-Artist Tree Decorations (public visual items only; NO private notes/emails) ----
+    match /treeDecorations/{decId} {
+      allow read: if true;
+      allow create: if isValidId(decId)
+        && isSignedIn()
+        && incoming().authorId == request.auth.uid
+        && incoming().artistId is string && incoming().artistId.size() >= 1 && incoming().artistId.size() <= 80
+        && incoming().artistName is string && incoming().artistName.size() >= 1 && incoming().artistName.size() <= 100
+        && incoming().decorationId is string && incoming().decorationId.size() >= 1 && incoming().decorationId.size() <= 80
+        && incoming().decorationName is string && incoming().decorationName.size() >= 1 && incoming().decorationName.size() <= 80
+        && incoming().decorationGlyph is string && incoming().decorationGlyph.size() >= 1 && incoming().decorationGlyph.size() <= 16
+        && incoming().decorationColor is string && incoming().decorationColor.size() >= 1 && incoming().decorationColor.size() <= 32
+        && incoming().xPct is number && incoming().xPct >= 0 && incoming().xPct <= 100
+        && incoming().yPct is number && incoming().yPct >= 0 && incoming().yPct <= 100
+        && incoming().contributorName is string && incoming().contributorName.size() >= 1 && incoming().contributorName.size() <= 80
+        && isValidOptionalString(incoming(), 'publicNote', 300)
+        && isValidOptionalString(incoming(), 'locationLabel', 80)
+        && incoming().hasSealedLetter is bool
+        && incoming().isPublic is bool
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(decId) && isSignedIn() && (existing().authorId == request.auth.uid || isAdmin());
+    }
   }
 }
