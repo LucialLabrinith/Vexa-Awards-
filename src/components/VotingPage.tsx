@@ -5,6 +5,7 @@ import { SPECIAL_EVENT } from '../data/platformData';
 import { COUNTRY_FLAGS, type VexaCountry } from '../types/vexa';
 import { NomineeCard } from './NomineeCard';
 import { FramedVoteButton } from './FramedVoteButton';
+import { VoteBurstOverlay } from './VexaMascots';
 import { NomineeSharePosterModal } from './NomineeSharePoster';
 import { AddArtistModal } from './AddArtistModal';
 
@@ -39,6 +40,7 @@ export const VotingPage: React.FC = () => {
   const [ticketType, setTicketType] = useState<'hearts' | 'free' | 'purchased' | 'subscriber' | 'promo'>('hearts');
   const [qty, setQty] = useState<number>(1);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [burst, setBurst] = useState<{ artistName: string; amount: number; updatedTotal: number } | null>(null);
   const [sharePosterArtistId, setSharePosterArtistId] = useState<string | null>(null);
   const [showAddArtist, setShowAddArtist] = useState(false);
   const [gallerySearch, setGallerySearch] = useState('');
@@ -166,12 +168,26 @@ export const VotingPage: React.FC = () => {
       isSpecialEvent: mode === 'special',
     });
     if (ok) {
+      const updatedTotal =
+        (selectedArtist.free_votes || 0) +
+        (selectedArtist.paid_votes || 0) +
+        (selectedArtist.subscriber_votes || 0) +
+        (selectedArtist.promo_votes || 0) +
+        qty;
       setConfirmOpen(false);
+      setBurst({ artistName: selectedArtist.name, amount: qty, updatedTotal });
+      window.setTimeout(() => setBurst(null), 2600);
     }
   };
 
   return (
     <div className="space-y-8 vexa-page-enter">
+      <VoteBurstOverlay
+        visible={Boolean(burst)}
+        artistName={burst?.artistName || ''}
+        amount={burst?.amount || 0}
+        updatedTotal={burst?.updatedTotal || 0}
+      />
       <header className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-[#D9B978]">Audited Voting Booth</p>

@@ -195,7 +195,7 @@ export const NomineeCard: React.FC<NomineeCardProps> = ({
           onPointerDown={handlePointerDown}
           onPointerUp={(e) => handlePointerUp(e, false)}
           onPointerCancel={(e) => handlePointerUp(e, false)}
-          className={`vexa-card-3d relative flex flex-col overflow-hidden rounded-2xl vexa-panel p-2.5 select-none ${
+          className={`vexa-card-3d vexa-holo-border relative flex flex-col overflow-hidden rounded-2xl vexa-panel p-2.5 select-none ${
             motion.dragging ? 'cursor-grabbing' : 'cursor-grab'
           } hover:border-[#D9B978]/65`}
           style={{
@@ -361,7 +361,7 @@ export const NomineeCard: React.FC<NomineeCardProps> = ({
                   e.stopPropagation();
                   onQuickVote(artist);
                 }}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#D9B978] px-3.5 text-xs font-bold uppercase tracking-wider text-[#17121F] hover:bg-[#EFD69F] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="vexa-press inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#D9B978] px-3.5 text-xs font-bold uppercase tracking-wider text-[#17121F] hover:bg-[#EFD69F] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Vote</span>
@@ -377,7 +377,7 @@ export const NomineeCard: React.FC<NomineeCardProps> = ({
               if (onOpenTree) onOpenTree(artist);
               else openTreeForArtist(artist.id);
             }}
-            className="mt-2 mx-1.5 mb-0.5 inline-flex h-8 w-[calc(100%-0.75rem)] items-center justify-center gap-1.5 rounded-lg border border-[#16A34A]/60 bg-[#174C3A]/85 px-2.5 text-[11px] font-semibold text-[#EFD69F] hover:bg-[#1D5E46] hover:border-[#4ADE80] shadow-[0_3px_12px_rgba(22,163,74,0.22)] transition-colors cursor-pointer"
+            className="vexa-press mt-2 mx-1.5 mb-0.5 inline-flex h-8 w-[calc(100%-0.75rem)] items-center justify-center gap-1.5 rounded-lg border border-[#16A34A]/60 bg-[#174C3A]/85 px-2.5 text-[11px] font-semibold text-[#EFD69F] hover:bg-[#1D5E46] hover:border-[#4ADE80] shadow-[0_3px_12px_rgba(22,163,74,0.22)] transition-colors cursor-pointer"
           >
             <span aria-hidden="true">🎄</span>
             <span>Decorate 3D Tree</span>

@@ -102,6 +102,36 @@ const SnowOverlay: React.FC = () => {
   );
 };
 
+const AmbientStarsOverlay: React.FC = () => (
+  <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-20 overflow-hidden">
+    {[
+      { l: '6%', t: '14%', c: '#D9B978', s: '9px', d: '6.2s', dl: '0s' },
+      { l: '18%', t: '62%', c: '#B98AE8', s: '7px', d: '7.4s', dl: '1.2s' },
+      { l: '34%', t: '24%', c: '#E88DAF', s: '8px', d: '6.8s', dl: '2.1s' },
+      { l: '52%', t: '8%', c: '#EFD69F', s: '10px', d: '8.1s', dl: '0.7s' },
+      { l: '68%', t: '48%', c: '#B98AE8', s: '7px', d: '7.0s', dl: '1.8s' },
+      { l: '81%', t: '18%', c: '#D9B978', s: '9px', d: '6.5s', dl: '2.6s' },
+      { l: '92%', t: '74%', c: '#E88DAF', s: '8px', d: '7.8s', dl: '0.4s' },
+      { l: '12%', t: '86%', c: '#EFD69F', s: '7px', d: '6.9s', dl: '1.5s' },
+    ].map((st, idx) => (
+      <span
+        key={idx}
+        className="vexa-ambient-star absolute select-none leading-none"
+        style={{
+          left: st.l,
+          top: st.t,
+          color: st.c,
+          fontSize: st.s,
+          ['--st-dur' as string]: st.d,
+          ['--st-delay' as string]: st.dl,
+        }}
+      >
+        ✦
+      </span>
+    ))}
+  </div>
+);
+
 const VexaShell: React.FC = () => {
   const {
     enteredGate,
@@ -179,6 +209,7 @@ const VexaShell: React.FC = () => {
 
   return (
     <div className="min-h-screen flex bg-[var(--vexa-bg)] text-[var(--vexa-text)] relative">
+      <AmbientStarsOverlay />
       <SnowOverlay />
 
       {/* Desktop Collapsible Sidebar */}

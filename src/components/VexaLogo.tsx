@@ -1,59 +1,55 @@
-import React from 'react';
+import React, { useState } from 'react';
+
+const VEXA_100_LOGO_SRC = '/assets/aistudio/image_ac23c6f2.png';
 
 export const VexaLogo: React.FC<{ size?: 'sm' | 'md' | 'lg'; showTagline?: boolean }> = ({
   size = 'md',
   showTagline = false,
 }) => {
-  const iconSize = size === 'lg' ? 38 : size === 'sm' ? 22 : 28;
+  const [imgFailed, setImgFailed] = useState(false);
+  const iconSize = size === 'lg' ? 52 : size === 'sm' ? 28 : 36;
   const textClass =
     size === 'lg'
-      ? 'text-4xl tracking-[0.22em]'
+      ? 'text-3xl tracking-[0.18em]'
       : size === 'sm'
-        ? 'text-base tracking-[0.18em]'
-        : 'text-xl tracking-[0.2em]';
+        ? 'text-sm tracking-[0.16em]'
+        : 'text-lg tracking-[0.16em]';
 
   return (
     <span className="inline-flex flex-col items-start shrink-0">
       <span className="inline-flex items-center gap-2.5">
-        <svg
-          width={iconSize}
-          height={iconSize}
-          viewBox="0 0 40 40"
-          fill="none"
-          aria-hidden="true"
-          className="shrink-0"
-        >
-          <defs>
-            <linearGradient id="vexaBrandGrad" x1="0" y1="0" x2="40" y2="40">
-              <stop offset="0%" stopColor="#EFD69F" />
-              <stop offset="55%" stopColor="#D9B978" />
-              <stop offset="100%" stopColor="#E88DAF" />
-            </linearGradient>
-          </defs>
-          <polygon
-            points="20,2 37,11.5 37,28.5 20,38 3,28.5 3,11.5"
-            stroke="url(#vexaBrandGrad)"
-            strokeWidth="1.6"
-            fill="rgba(48,32,60,0.45)"
+        {!imgFailed ? (
+          <img
+            src={VEXA_100_LOGO_SRC}
+            alt="VEXA 100 Awards"
+            onError={() => setImgFailed(true)}
+            style={{ width: iconSize, height: iconSize }}
+            className="shrink-0 rounded-full object-cover border border-[#D9B978]/70 shadow-[0_0_16px_rgba(217,185,120,0.3)]"
           />
-          <path
-            d="M11 13L20 29L29 13"
-            stroke="url(#vexaBrandGrad)"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <circle cx="20" cy="11" r="1.8" fill="#B98AE8" />
-        </svg>
-        <span
-          className={`font-display font-semibold whitespace-nowrap ${textClass}`}
-          style={{ color: 'var(--vexa-text)' }}
-        >
-          VEXA
+        ) : (
+          <span
+            style={{ width: iconSize, height: iconSize }}
+            className="shrink-0 rounded-full border border-[#D9B978]/80 bg-[#241634] flex items-center justify-center font-display text-sm font-bold text-[#EFD69F]"
+          >
+            V
+          </span>
+        )}
+        <span className="flex flex-col leading-none">
+          <span
+            className={`font-display font-semibold whitespace-nowrap ${textClass}`}
+            style={{ color: 'var(--vexa-text)' }}
+          >
+            VEXA <span className="text-[#D9B978]">100</span>
+          </span>
+          {size !== 'sm' && (
+            <span className="mt-0.5 text-[9px] font-semibold uppercase tracking-[0.22em] text-[#D9B978]/85 whitespace-nowrap">
+              Awards
+            </span>
+          )}
         </span>
       </span>
       {showTagline && (
-        <span className="mt-1 text-[11px] tracking-wide vexa-text-muted whitespace-nowrap">
+        <span className="mt-1.5 text-[11px] tracking-wide vexa-text-muted whitespace-nowrap">
           Where fandom becomes legacy.
         </span>
       )}
@@ -63,32 +59,26 @@ export const VexaLogo: React.FC<{ size?: 'sm' | 'md' | 'lg'; showTagline?: boole
 
 export const VexaAwardsEmblem: React.FC<{ className?: string }> = ({
   className = 'h-16 w-16',
-}) => (
-  <svg viewBox="0 0 80 80" fill="none" className={className} aria-hidden="true">
-    <defs>
-      <linearGradient id="vexaEmblemGrad" x1="0" y1="0" x2="80" y2="80">
-        <stop offset="0%" stopColor="#EFD69F" />
-        <stop offset="50%" stopColor="#D9B978" />
-        <stop offset="100%" stopColor="#B98AE8" />
-      </linearGradient>
-    </defs>
-    <circle cx="40" cy="40" r="35" stroke="url(#vexaEmblemGrad)" strokeWidth="1.5" opacity="0.65" />
-    <circle
-      cx="40"
-      cy="40"
-      r="28"
-      stroke="url(#vexaEmblemGrad)"
-      strokeWidth="1"
-      strokeDasharray="3 4"
-    />
-    <path
-      d="M40 16L45 31L60 35L45 39L40 54L35 39L20 35L35 31L40 16Z"
-      fill="url(#vexaEmblemGrad)"
-      opacity="0.9"
-    />
-    <path d="M27 59L40 65L53 59" stroke="#E88DAF" strokeWidth="1.6" strokeLinecap="round" />
-  </svg>
-);
+}) => {
+  const [imgFailed, setImgFailed] = useState(false);
+  if (!imgFailed) {
+    return (
+      <img
+        src={VEXA_100_LOGO_SRC}
+        alt="VEXA 100 Awards Emblem"
+        onError={() => setImgFailed(true)}
+        className={`${className} rounded-full object-cover border border-[#D9B978]/70 shadow-[0_0_24px_rgba(217,185,120,0.32)]`}
+      />
+    );
+  }
+  return (
+    <div
+      className={`${className} rounded-full border-2 border-[#D9B978] bg-[#241634] flex items-center justify-center font-display font-bold text-[#EFD69F]`}
+    >
+      V100
+    </div>
+  );
+};
 
 export const VexaCommunityEmblem: React.FC<{ className?: string }> = ({
   className = 'h-14 w-14',

@@ -3,6 +3,7 @@ import {
   Clock,
   Edit3,
   Eye,
+  Film,
   Flag,
   Globe,
   Lock,
@@ -17,7 +18,8 @@ import {
   X,
 } from 'lucide-react';
 import { useVexa } from '../context/VexaContext';
-import { VEXA_MEDIA } from '../data/platformData';
+import { LETTER_MEDIA_ASSETS, LetterMotionOverlay, type LetterMotionMode } from './LetterMotionOverlay';
+import { VexaMascotAvatar } from './VexaMascots';
 import {
   ENVELOPE_CATALOG,
   STATIONERY_CATALOG,
@@ -65,6 +67,7 @@ export const LettersPage: React.FC = () => {
   } = useVexa();
 
   const [view, setView] = useState<'gallery' | 'compose' | 'mine'>('gallery');
+  const [motionState, setMotionState] = useState<{ mode: LetterMotionMode; artistName?: string; autoCloseMs?: number } | null>(null);
 
   // Gallery filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -113,9 +116,11 @@ export const LettersPage: React.FC = () => {
       setWithdrawnFromId(undefined);
       setComposeError(null);
       setView('compose');
+      const target = artists.find((a) => a.id === composePresetArtistId);
+      setMotionState({ mode: 'entering', artistName: target?.name, autoCloseMs: 3600 });
       clearComposePresetArtistId();
     }
-  }, [clearComposePresetArtistId, composePresetArtistId]);
+  }, [artists, clearComposePresetArtistId, composePresetArtistId]);
 
   const selectedArtist = artistId ? artists.find((a) => a.id === artistId) || null : null;
   const activeStationery = STATIONERY_CATALOG.find((s) => s.id === stationeryId) || STATIONERY_CATALOG[0];
@@ -264,39 +269,72 @@ export const LettersPage: React.FC = () => {
       setComposeError(res.error || 'Could not save letter.');
       return;
     }
+    const recipientName = selectedArtist.name;
     resetComposer();
     setView('mine');
+    if (status !== 'Draft') {
+      setMotionState({ mode: 'closing', artistName: recipientName, autoCloseMs: 4200 });
+    }
   };
 
   return (
     <div className="space-y-8 vexa-page-enter">
+      {motionState && (
+        <LetterMotionOverlay
+          mode={motionState.mode}
+          artistName={motionState.artistName}
+          autoCloseMs={motionState.autoCloseMs}
+          onClose={() => setMotionState(null)}
+        />
+      )}
       {/* Hero Banner */}
-      <section className="relative overflow-hidden rounded-2xl border border-[#D9B978]/35 min-h-[240px] flex items-end">
+      <section className="relative overflow-hidden rounded-2xl border border-[#D9B978]/35 min-h-[260px] flex items-end">
         <img
-          src={VEXA_MEDIA.lettersDesk}
-          alt="Handmade parchment letter with gold wax seal"
+          src={LETTER_MEDIA_ASSETS.closing}
+          alt="Sparkling wax-sealed letters flying through midnight stardust"
           className="absolute inset-0 h-full w-full object-cover"
         />
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-r from-[#17121F]/95 via-[#17121F]/75 to-[#17121F]/40"
+          className="absolute inset-0 bg-gradient-to-r from-[#17121F]/94 via-[#17121F]/76 to-[#17121F]/35"
         />
         <div className="relative z-10 p-7 sm:p-9 max-w-2xl space-y-2.5">
-          <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[#D9B978]">
-            <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Letters to the Stars · Locked Reveal Day Collection</span>
-          </p>
+          <div className="flex items-center gap-3">
+            <VexaMascotAvatar id="orchid" size="sm" />
+            <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[#D9B978]">
+              <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Letters to the Stars · Sealed Until Dec 31st</span>
+            </p>
+          </div>
           <h1 className="font-display text-4xl sm:text-5xl font-semibold text-[#F1EAF3] leading-tight">
             Letters Under the Tree
           </h1>
           <p className="text-xs sm:text-sm text-[#DFD5E6] leading-relaxed">
-            Basic letters are always 100% free. Submitted letters lock their recipient permanently, hang as swinging envelopes on each artist&apos;s Christmas tree once approved, and unlock together on Reveal Day.
+            Basic letters are always 100% free. Experience candlelit entering and starlight closing animations—and save either letter scene as a downloadable keepsake video!
           </p>
-          <div className="inline-flex items-center gap-2 rounded-lg border border-[#D9B978]/45 bg-[#17121F]/80 px-3 py-1.5 text-xs text-[#EFD69F]">
-            {isLettersRevealed ? <Eye className="h-3.5 w-3.5" /> : <Clock className="h-3.5 w-3.5" />}
-            <span>
-              Reveal Day: <strong>{new Date(letterRevealDate).toLocaleDateString()}</strong> · {revealCountdown}
-            </span>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <div className="inline-flex items-center gap-2 rounded-lg border border-[#D9B978]/45 bg-[#17121F]/80 px-3 py-1.5 text-xs text-[#EFD69F]">
+              {isLettersRevealed ? <Eye className="h-3.5 w-3.5" /> : <Clock className="h-3.5 w-3.5" />}
+              <span>
+                Reveal Day: <strong>{new Date(letterRevealDate).toLocaleDateString()}</strong> · {revealCountdown}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMotionState({ mode: 'entering', autoCloseMs: 0 })}
+              className="vexa-press inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D9B978]/50 bg-[#17121F]/80 px-3 text-[11px] font-semibold text-[#EFD69F] hover:bg-[#D9B978] hover:text-[#17121F] cursor-pointer"
+            >
+              <Film className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Opening Video</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMotionState({ mode: 'closing', autoCloseMs: 0 })}
+              className="vexa-press inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#B98AE8]/55 bg-[#17121F]/80 px-3 text-[11px] font-semibold text-[#DFC4FA] hover:bg-[#B98AE8] hover:text-[#17121F] cursor-pointer"
+            >
+              <Film className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Closing Video</span>
+            </button>
           </div>
         </div>
       </section>
@@ -372,8 +410,13 @@ export const LettersPage: React.FC = () => {
           <button
             key={t.id}
             type="button"
-            onClick={() => setView(t.id)}
-            className={`h-10 rounded-xl px-4 text-xs font-semibold cursor-pointer ${
+            onClick={() => {
+              setView(t.id);
+              if (t.id === 'compose') {
+                setMotionState({ mode: 'entering', artistName: selectedArtist?.name, autoCloseMs: 3600 });
+              }
+            }}
+            className={`vexa-press h-10 rounded-xl px-4 text-xs font-semibold cursor-pointer ${
               view === t.id ? 'bg-[#D9B978] text-[#17121F]' : 'vexa-panel hover:border-[#D9B978]/50'
             }`}
           >
@@ -855,6 +898,18 @@ export const LettersPage: React.FC = () => {
                         className="h-8 rounded-lg border border-[#D9B978]/50 px-3 text-xs font-semibold text-[#D9B978] cursor-pointer"
                       >
                         Submit Replacement
+                      </button>
+                    )}
+                    {letter.isLocked && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMotionState({ mode: 'closing', artistName: letter.artistName, autoCloseMs: 0 })
+                        }
+                        className="vexa-press inline-flex h-8 items-center gap-1 rounded-lg border border-[#D9B978]/45 px-3 text-xs text-[#EFD69F] hover:bg-[#D9B978] hover:text-[#17121F] cursor-pointer"
+                      >
+                        <Film className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Keepsake Video</span>
                       </button>
                     )}
                   </div>

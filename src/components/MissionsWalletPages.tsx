@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useVexa } from '../context/VexaContext';
 import type { CurrencyKey } from '../types/vexa';
+import { VexaMascotAvatar } from './VexaMascots';
 
 export const MissionsPage: React.FC = () => {
   const {
@@ -36,12 +37,15 @@ export const MissionsPage: React.FC = () => {
   return (
     <div className="space-y-8 vexa-page-enter">
       <section className="vexa-panel-gold rounded-2xl p-7 flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div>
-          <p className="text-xs font-medium text-[#E88DAF]">Daily Rewards &amp; Missions</p>
-          <h1 className="mt-1 font-display text-4xl font-semibold">Earn Hearts Every Day</h1>
-          <p className="mt-2 max-w-[56ch] text-sm vexa-text-muted">
-            First sign-in grants <strong>10 Hearts</strong>. Daily check-in awards <strong>+3 Hearts</strong>. Sharing grants <strong>+3 Hearts</strong> (Days 1–5), <strong>+10 Hearts</strong> (Days 6–10), and on <strong>Day 11 a Mystery Gift</strong> (10–200 Hearts + 2 Tickets)!
-          </p>
+        <div className="flex items-start gap-4">
+          <VexaMascotAvatar id="orchid" size="md" className="hidden sm:block mt-1" />
+          <div>
+            <p className="text-xs font-medium text-[#E88DAF]">Daily Rewards &amp; Missions</p>
+            <h1 className="mt-1 font-display text-4xl font-semibold">Earn Hearts Every Day</h1>
+            <p className="mt-2 max-w-[56ch] text-sm vexa-text-muted">
+              First sign-in grants <strong>10 Hearts</strong>. Daily check-in awards <strong>+3 Hearts</strong>. Sharing grants <strong>+3 Hearts</strong> (Days 1–5), <strong>+10 Hearts</strong> (Days 6–10), and on <strong>Day 11 a Mystery Gift</strong> (10–200 Hearts + 2 Tickets)!
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -117,7 +121,7 @@ export const MissionsPage: React.FC = () => {
           const pct = Math.min(100, Math.round((m.progress / m.goal) * 100));
           const ready = m.progress >= m.goal && !m.claimed;
           return (
-            <article key={m.id} className="vexa-panel rounded-2xl p-5 flex flex-col justify-between gap-4">
+            <article key={m.id} className="vexa-panel vexa-holo-border rounded-2xl p-5 flex flex-col justify-between gap-4">
               <div>
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="text-[#B98AE8] capitalize">{m.kind} mission</span>
