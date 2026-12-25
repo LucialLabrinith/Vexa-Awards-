@@ -101,7 +101,7 @@ export const CommunitiesPage: React.FC = () => {
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             {packages.map((pkg) => {
-              const pct = Math.min(100, Math.round((pkg.raisedUsd / pkg.goalUsd) * 100));
+              const pct = pkg.goalUsd > 0 ? Math.min(100, Math.round((pkg.raisedUsd / pkg.goalUsd) * 100)) : 0;
               return (
                 <article key={pkg.id} className="vexa-panel-gold rounded-2xl p-6 flex flex-col justify-between gap-5">
                   <div>

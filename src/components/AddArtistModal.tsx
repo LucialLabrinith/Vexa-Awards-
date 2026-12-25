@@ -111,7 +111,7 @@ export const AddArtistModal: React.FC<AddArtistModalProps> = ({
             </p>
             <h2 className="mt-1 font-display text-3xl font-semibold">Add Any Artist, Group, or Couple</h2>
             <p className="mt-1 text-xs vexa-text-muted">
-              100% FREE (<strong>0 ❤️ Hearts</strong>) — add any missing Asian solo artist, K-pop group, or couple in 10 seconds with an instant dedicated 3D Wishing Tree!
+              100% FREE (<strong>0 ❤️ Hearts</strong>) — add any missing Asian solo artist, music/idol group, or on-screen couple with a dedicated <strong>3D Wishing Tree</strong> &amp; <strong>Fandom Community</strong>!
             </p>
           </div>
           <button
@@ -124,13 +124,13 @@ export const AddArtistModal: React.FC<AddArtistModalProps> = ({
           </button>
         </div>
 
-        {/* Type Switcher */}
+        {/* 3-Way Type Switcher */}
         <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[var(--vexa-surface)] border border-[var(--vexa-border)]">
           {(
             [
               { id: 'solo', label: 'Solo Artist', defaultCat: 'Actor' },
-              { id: 'group', label: 'Music Group', defaultCat: 'Music Group' },
-              { id: 'couple', label: 'Couple', defaultCat: 'On-Screen Couple' },
+              { id: 'group', label: 'Music / Idol Group', defaultCat: 'Music / Idol Group' },
+              { id: 'couple', label: 'On-Screen Couple', defaultCat: 'On-Screen Couple' },
             ] as const
           ).map((opt) => (
             <button
@@ -141,7 +141,7 @@ export const AddArtistModal: React.FC<AddArtistModalProps> = ({
                 setCategory(opt.defaultCat);
                 setError('');
               }}
-              className={`h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              className={`h-9 rounded-lg px-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
                 kind === opt.id ? 'bg-[#D9B978] text-[#17121F]' : 'vexa-text-muted hover:text-[var(--vexa-text)]'
               }`}
             >

@@ -26,11 +26,14 @@ import {
   PanelLeftOpen,
   Database,
   Plus,
+  Crown,
+  LogIn,
 } from 'lucide-react';
 import { VexaProvider, useVexa } from './context/VexaContext';
 import { ChristmasProvider, useChristmas } from './context/ChristmasContext';
 import { VexaLogo } from './components/VexaLogo';
 import { WelcomeGatePage } from './components/WelcomeGatePage';
+import { AuthModal } from './components/AuthModal';
 import { OnboardingModal } from './components/OnboardingModal';
 import { DashboardPage } from './components/DashboardPage';
 import { DiscoveryPage } from './components/DiscoveryPage';
@@ -58,9 +61,10 @@ import type { PageRoute } from './types/vexa';
 
 const NAV_ITEMS: Array<{ id: PageRoute; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'dashboard', label: 'Home', icon: Home },
-  { id: 'discover', label: 'Nominees (200)', icon: Compass },
+  { id: 'discover', label: 'Nominees', icon: Compass },
   { id: 'awards', label: 'Awards', icon: Award },
   { id: 'vote', label: 'Vote', icon: Ticket },
+  { id: 'leaderboards', label: 'Arenas & Rankings', icon: Trophy },
   { id: 'winter', label: 'Winter Premiere', icon: Trees },
   { id: 'purchases', label: 'My VEXA Purchases', icon: ShoppingBag },
   { id: 'missions', label: 'Daily Missions', icon: Gift },
@@ -68,11 +72,10 @@ const NAV_ITEMS: Array<{ id: PageRoute; label: string; icon: React.ComponentType
   { id: 'communities', label: 'Communities', icon: Users },
   { id: 'letters', label: 'Letters Under Tree', icon: Mail },
   { id: 'arcade', label: 'VEXA Arcade', icon: Gamepad2 },
-  { id: 'leaderboards', label: 'Leaderboards', icon: Trophy },
   { id: 'profile', label: 'Profile', icon: User },
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'settings', label: 'Settings', icon: Settings },
-  { id: 'admin', label: 'Admin', icon: Shield },
+  { id: 'admin', label: 'Super Admin', icon: Shield },
   { id: 'brand-kit', label: 'Brand Kit', icon: Palette },
 ];
 
@@ -144,6 +147,9 @@ const VexaShell: React.FC = () => {
     openTreeForArtist,
     unreadCount,
     toasts,
+    user,
+    isSuperAdmin,
+    openAuthModal,
   } = useVexa();
   const { christmasEnabled, dailyDecRemaining, dailyDecLimit } = useChristmas();
 
@@ -151,6 +157,9 @@ const VexaShell: React.FC = () => {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [sqlModalOpen, setSqlModalOpen] = useState(false);
   const [addArtistOpen, setAddArtistOpen] = useState(false);
+
+  const visibleNavItems = NAV_ITEMS.filter((item) => item.id !== 'admin' || isSuperAdmin);
+  const isGuest = !user || user.id === 'guest-local';
 
   if (!enteredGate) {
     return (
@@ -231,7 +240,7 @@ const VexaShell: React.FC = () => {
         </div>
 
         <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-0.5">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = route === item.id;
             const isWinter = item.id === 'winter';
@@ -285,7 +294,7 @@ const VexaShell: React.FC = () => {
 
             <div className="hidden lg:flex items-center gap-2 text-xs vexa-text-muted">
               <span className="font-display text-lg font-semibold text-[var(--vexa-text)]">
-                {NAV_ITEMS.find((n) => n.id === route)?.label || 'VEXA'}
+                {visibleNavItems.find((n) => n.id === route)?.label || 'VEXA'}
               </span>
               {christmasEnabled && (
                 <>
@@ -301,17 +310,51 @@ const VexaShell: React.FC = () => {
               )}
             </div>
 
-            {/* Floating Wallet Readout & Prominent + Add Your Artist Button */}
+            {/* Floating Wallet Readout, + Add Your Artist, Sign In & Owner-Only Crown */}
             <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
               <button
                 type="button"
-                onClick={() => setAddArtistOpen(true)}
+                onClick={() => {
+                  if (isGuest) {
+                    openAuthModal('Sign in or create an account to nominate an artist, group, or couple.');
+                    return;
+                  }
+                  setAddArtistOpen(true);
+                }}
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#B98AE8]/60 bg-[#B98AE8]/16 px-2.5 sm:px-3.5 text-xs font-semibold text-[#DFC4FA] hover:bg-[#B98AE8] hover:text-[#17121F] transition-colors whitespace-nowrap cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Add Your Artist</span>
                 <span className="sm:hidden">Add</span>
               </button>
+
+              {isGuest && (
+                <button
+                  type="button"
+                  onClick={() => openAuthModal()}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#D9B978] px-3 text-xs font-semibold text-[#17121F] hover:bg-[#EFD69F] transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Sign In</span>
+                </button>
+              )}
+
+              {/* Hidden/Admin-Only Super-Admin Crown Icon */}
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setRoute('admin')}
+                  title="Super-Admin Command Center"
+                  aria-label="Open Super-Admin Command Center"
+                  className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                    route === 'admin'
+                      ? 'border-[#D9B978] bg-[#D9B978] text-[#17121F] shadow-[0_0_16px_rgba(217,185,120,0.45)]'
+                      : 'border-[#D9B978]/55 bg-[#D9B978]/15 text-[#EFD69F] hover:bg-[#D9B978] hover:text-[#17121F]'
+                  }`}
+                >
+                  <Crown className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
 
               <button
                 type="button"
@@ -392,7 +435,7 @@ const VexaShell: React.FC = () => {
               </button>
             </div>
             <nav className="flex-1 overflow-y-auto p-3 space-y-0.5">
-              {NAV_ITEMS.map((item) => {
+              {visibleNavItems.map((item) => {
                 const Icon = item.icon;
                 return (
                   <button
@@ -418,6 +461,7 @@ const VexaShell: React.FC = () => {
         </div>
       )}
 
+      <AuthModal />
       <OnboardingModal />
       <NomineeModal />
       <UniversalCheckoutModal />

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Check, Copy, Database, X } from 'lucide-react';
-import { TREE_ORNAMENTS_SQL } from '../data/treeOrnaments';
+import { PROFILES_ADMIN_SQL, TREE_ORNAMENTS_SQL } from '../data/treeOrnaments';
 
 interface AdminSqlModalProps {
   open: boolean;
@@ -9,12 +9,20 @@ interface AdminSqlModalProps {
 
 export const AdminSqlModal: React.FC<AdminSqlModalProps> = ({ open, onClose }) => {
   const [copied, setCopied] = useState(false);
+  const [activeSql, setActiveSql] = useState<'all' | 'profiles' | 'trees'>('all');
 
   if (!open) return null;
 
+  const snippet =
+    activeSql === 'profiles'
+      ? PROFILES_ADMIN_SQL
+      : activeSql === 'trees'
+        ? TREE_ORNAMENTS_SQL
+        : `${PROFILES_ADMIN_SQL}\n\n${TREE_ORNAMENTS_SQL}`;
+
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(TREE_ORNAMENTS_SQL);
+      await navigator.clipboard.writeText(snippet);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -42,7 +50,7 @@ export const AdminSqlModal: React.FC<AdminSqlModalProps> = ({ open, onClose }) =
             </p>
             <h2 className="mt-1 font-display text-3xl font-semibold">Admin SQL Setup</h2>
             <p className="mt-1 text-xs vexa-text-muted">
-              Run this SQL in your Supabase SQL Editor to create the artist-isolated <code>public.tree_ornaments</code> table, RLS policies, and Realtime broadcast channel.
+              Run this SQL in your Supabase SQL Editor to add <code>is_admin</code>, unique <code>username</code> indexing, streak tracking columns, secure username login lookup, <code>vexa_settings</code>, and the artist-isolated <code>public.tree_ornaments</code> table.
             </p>
           </div>
           <button
@@ -55,7 +63,25 @@ export const AdminSqlModal: React.FC<AdminSqlModalProps> = ({ open, onClose }) =
           </button>
         </div>
 
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex gap-1 p-1 rounded-xl bg-[var(--vexa-surface)] border border-[var(--vexa-border)]">
+            {([
+              ['all', 'All SQL'],
+              ['profiles', 'Profiles & Admin'],
+              ['trees', '3D Tree Ornaments'],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveSql(id)}
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                  activeSql === id ? 'bg-[#D9B978] text-[#17121F]' : 'vexa-text-muted'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
             onClick={() => void handleCopy()}
@@ -67,7 +93,7 @@ export const AdminSqlModal: React.FC<AdminSqlModalProps> = ({ open, onClose }) =
         </div>
 
         <pre className="rounded-xl border border-[var(--vexa-border)] bg-[#0E0A17] p-4 text-[11px] font-mono text-[#E9E3DC] overflow-x-auto leading-relaxed">
-          {TREE_ORNAMENTS_SQL}
+          {snippet}
         </pre>
 
         <div className="flex justify-end">

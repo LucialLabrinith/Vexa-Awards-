@@ -18,6 +18,7 @@ import { VEXA_MEDIA } from '../data/platformData';
 import { getLevelInfo } from '../types/vexa';
 import { FramedVoteButton } from './FramedVoteButton';
 import { VexaMascotAvatar, VEXA_MASCOTS } from './VexaMascots';
+import { formatCountdownHms, getMsUntilNextUtcMidnight, getUtcDateStr } from '../utils/dailyStreak';
 
 export const DashboardPage: React.FC = () => {
   const {
@@ -32,30 +33,35 @@ export const DashboardPage: React.FC = () => {
     performDailyCheckIn,
     setRoute,
     artists,
+    seasonConfig,
   } = useVexa();
   const { christmasEnabled, dailyDecRemaining } = useChristmas();
 
   const [countdown, setCountdown] = useState('31d · 00h · 00m');
+  const [nextCheckInHms, setNextCheckInHms] = useState(() =>
+    formatCountdownHms(getMsUntilNextUtcMidnight())
+  );
   useEffect(() => {
-    const end = new Date('2027-01-24T23:59:59Z').getTime();
+    const end = Date.parse(seasonConfig.seasonEndDate || '2027-01-24T23:59:59Z');
     const tick = () => {
       const diff = Math.max(0, end - Date.now());
       const d = Math.floor(diff / (1000 * 60 * 60 * 24));
       const h = Math.floor((diff / (1000 * 60 * 60)) % 24);
       const m = Math.floor((diff / (1000 * 60)) % 60);
       setCountdown(`${String(d).padStart(2, '0')}d · ${String(h).padStart(2, '0')}h · ${String(m).padStart(2, '0')}m`);
+      setNextCheckInHms(formatCountdownHms(getMsUntilNextUtcMidnight()));
     };
     tick();
-    const id = window.setInterval(tick, 30000);
+    const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [seasonConfig.seasonEndDate]);
 
   const levelInfo = getLevelInfo(wallet.xp);
 
   const completedMissions = missions.filter((m) => m.claimed).length;
   const approvedLetters = letters.filter((l) => l.status === 'Approved').slice(0, 3);
   const totalTickets = wallet.freeTickets + wallet.purchasedTickets + wallet.subscriberAllowance;
-  const checkedInToday = lastCheckInDate === new Date().toISOString().slice(0, 10);
+  const checkedInToday = lastCheckInDate === getUtcDateStr();
 
   return (
     <div className="space-y-10 vexa-page-enter">
@@ -138,7 +144,9 @@ export const DashboardPage: React.FC = () => {
                   }`}
                 >
                   <Heart className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{checkedInToday ? 'Checked In ✓' : 'Daily Check-In (+3 ❤️)'}</span>
+                  <span className="font-mono tabular-nums">
+                    {checkedInToday ? `Unlocks in ${nextCheckInHms}` : 'Daily Check-In (+3 ❤️)'}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -227,7 +235,7 @@ export const DashboardPage: React.FC = () => {
                     <div className="h-2 w-full rounded-full bg-[var(--vexa-surface)] overflow-hidden">
                       <div
                         className={`h-full rounded-full bg-gradient-to-r ${ms.color} transition-all duration-500`}
-                        style={{ width: `${Math.max(4, pct)}%` }}
+                        style={{ width: `${pct}%` }}
                       />
                     </div>
                   </div>
@@ -309,7 +317,7 @@ export const DashboardPage: React.FC = () => {
                 A Season of Stars is open
               </h2>
               <p className="mt-1 text-xs text-[#E9E3DC]/85">
-                {dailyDecRemaining} of 14 free daily decorations left today · Visit the 12-day Advent Calendar, 200 shared artist trees, and the 1-Day Tree Challenge.
+                {dailyDecRemaining} of 14 free daily decorations left today · Visit the 12-day Advent Calendar, {artists.length} shared artist trees, and the 1-Day Tree Challenge.
               </p>
             </div>
           </div>
@@ -334,7 +342,7 @@ export const DashboardPage: React.FC = () => {
           <Award className="h-6 w-6 text-[#D9B978]" aria-hidden="true" />
           <h2 className="mt-4 font-display text-2xl font-semibold">The Awards</h2>
           <p className="mt-1.5 text-xs leading-relaxed vexa-text-muted">
-            200 nominees across 6 Asian regions, audited voting tickets, and The Million Vote Moment.
+            {artists.length} nominees across 6 Asian regions, audited voting tickets, and The Million Vote Moment.
           </p>
           <span className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-[#D9B978]">
             <span>Explore nominees</span>

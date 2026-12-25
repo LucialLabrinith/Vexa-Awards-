@@ -101,7 +101,7 @@ export const ArtistTree3D: React.FC<ArtistTree3DProps> = ({
   compact = false,
   fullScreen = false,
 }) => {
-  const { user, wallet, pushToast, openCheckout, addHeartsAndXp } = useVexa();
+  const { user, wallet, pushToast, openCheckout, addHeartsAndXp, openAuthModal } = useVexa();
 
   const canvasMountRef = useRef<HTMLDivElement>(null);
   const ornamentsGroupRef = useRef<THREE.Group | null>(null);
@@ -855,6 +855,10 @@ export const ArtistTree3D: React.FC<ArtistTree3DProps> = ({
 
   const handleHangOrnament = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user || user.id === 'guest-local') {
+      openAuthModal(`Sign in or create an account to hang a gift on ${artist.name}'s 3D Tree.`);
+      return;
+    }
     const cleanName = senderName.trim() || user?.username || user?.displayName || 'Star Fan';
     const cleanLetter = letterText.trim();
     if (!cleanLetter) {

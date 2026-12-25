@@ -31,7 +31,7 @@ export const auth = getAuth(app);
 
 export const WELCOME_REWARD_GRANT = {
   freeTickets: 10,
-  hearts: 10,
+  hearts: 15,
   puffs: 3,
 } as const;
 

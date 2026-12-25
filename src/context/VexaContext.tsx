@@ -36,6 +36,7 @@ import type {
   PaymentTransaction,
   PendingPhotoSubmission,
   PhotoTarget,
+  SeasonConfig,
   StarLetter,
   ThemeMode,
   ToastNotice,
@@ -56,6 +57,18 @@ import {
   photoStorageKey,
   saveUploadedPhoto,
 } from '../utils/photoStorage';
+import {
+  evaluateCalendarStreak,
+  getUtcDateStr,
+} from '../utils/dailyStreak';
+import {
+  createLocalAccount,
+  findLocalEmailByUsername,
+  isLocalEmailTaken,
+  isLocalUsernameTaken,
+  verifyLocalAccountLogin,
+} from '../utils/localAuth';
+import { setGlobalTreesUnlocked } from '../lib/treeOrnamentsStore';
 import { onAuthStateChanged } from 'firebase/auth';
 import {
   auth,
@@ -69,14 +82,20 @@ import {
   WELCOME_REWARD_GRANT,
 } from '../lib/firebase';
 import {
+  ADMIN_EMAIL,
+  checkUsernameAvailableInSupabase,
   ensureSupabaseProfile,
   fetchSupabaseProfile,
+  fetchSupabaseSetting,
   isSupabaseConfigured,
+  lookupEmailByUsernameInSupabase,
+  saveSupabaseSetting,
   signInWithSupabaseEmail,
   signInWithSupabaseGoogle,
   signUpWithSupabaseEmail,
   subscribeToSupabaseProfile,
   supabase,
+  updateSupabaseProfileFields,
   type SupabaseProfileRow,
 } from '../lib/supabase';
 
@@ -98,6 +117,8 @@ interface PersistedPlatformState {
   voteHistory: VoteRecord[];
   missions: MissionItem[];
   streakDays: number;
+  checkInStreakDays?: number;
+  lastCheckInDate?: string;
   lastShareDate: string;
   dailySpinDate: string;
   dailyGameHeartsDate: string;
@@ -113,15 +134,19 @@ interface PersistedPlatformState {
   jan2RevealAppliedV1?: boolean;
   letterBonusAwardedArtistId?: string | null;
   votesZeroedV3?: boolean;
+  countersZeroedV1?: boolean;
   notifications: NotificationItem[];
   adminLogs: AdminLogEntry[];
   categories: AwardCategory[];
   photoSubmissions: PendingPhotoSubmission[];
   customArtists?: Artist[];
+  artistOverrides?: Record<string, Partial<Artist>>;
+  deletedArtistIds?: string[];
+  seasonConfig?: SeasonConfig;
 }
 
 function todayStr(): string {
-  return new Date().toISOString().slice(0, 10);
+  return getUtcDateStr();
 }
 
 function nowLabel(): string {
@@ -142,7 +167,12 @@ function calcAge(dob: string): number {
 function loadPersisted(): Partial<PersistedPlatformState> {
   try {
     const raw = localStorage.getItem(STATE_KEY);
-    if (raw) return JSON.parse(raw) as Partial<PersistedPlatformState>;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Partial<PersistedPlatformState>;
+      }
+    }
   } catch {
     // ignore corrupt state
   }
@@ -219,23 +249,14 @@ function buildInitialArtists(
 }
 
 function defaultWallet(): WalletBalances {
-  let startingHearts = 10;
-  try {
-    const lh = localStorage.getItem(LEGACY_HEARTS_KEY);
-    if (lh !== null && Number.isFinite(Number(lh))) {
-      startingHearts = Math.max(10, Number(lh));
-    }
-  } catch {
-    // ignore
-  }
   return {
-    hearts: startingHearts,
-    freeTickets: 5,
+    hearts: 0,
+    freeTickets: 0,
     purchasedTickets: 0,
     subscriberAllowance: 0,
     promoRewards: 0,
-    puffs: 2,
-    xp: 60,
+    puffs: 0,
+    xp: 0,
   };
 }
 
@@ -254,14 +275,19 @@ interface VexaContextValue {
 
   // Auth / User
   user: UserAccount | null;
+  isSuperAdmin: boolean;
+  authModalOpen: boolean;
+  authModalReason: string | null;
+  openAuthModal: (reason?: string) => void;
+  closeAuthModal: () => void;
   authReady: boolean;
   authLoading: boolean;
   activeAuthProvider: 'firebase' | 'supabase' | 'local';
   signInWithGoogle: () => Promise<{ ok: boolean; error?: string }>;
-  signInWithEmail: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  signInWithEmail: (identifier: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   registerWithEmail: (data: {
     displayName: string;
-    username?: string;
+    username: string;
     email: string;
     password: string;
     country: VexaCountry | 'Other';
@@ -329,7 +355,12 @@ interface VexaContextValue {
   // Missions & Arcade
   missions: MissionItem[];
   streakDays: number;
+  checkInStreakDays: number;
   lastCheckInDate: string;
+  lastShareDate: string;
+  streakResetNotice: string | null;
+  dismissStreakResetNotice: () => void;
+  evaluateStreaksNow: () => void;
   performDailyCheckIn: () => void;
   claimMission: (missionId: string) => void;
   performDailyShare: () => void;
@@ -430,6 +461,14 @@ interface VexaContextValue {
   reviewPhotoSubmission: (submissionId: string, approve: boolean) => void;
   adminLogs: AdminLogEntry[];
   grantPromoVotesToSpecialWinner: () => void;
+  seasonConfig: SeasonConfig;
+  updateSeasonConfig: (patch: Partial<SeasonConfig>) => void;
+  adminUpdateArtist: (artistId: string, patch: Partial<Artist>) => void;
+  adminDeleteArtist: (artistId: string) => void;
+  adminUpdatePackage: (packageId: string, patch: Partial<Pick<CommunityPackage, 'goalUsd' | 'raisedUsd' | 'title'>>) => void;
+  adminDeleteCommunityPost: (communityId: string, postId: string) => void;
+  adminToggleGlobalLettersUnlocked: (unlocked: boolean) => Promise<void>;
+  adminApplyWalletDelta: (delta: { hearts?: number; freeTickets?: number; puffs?: number }) => void;
 
   // Notifications & Toasts
   notifications: NotificationItem[];
@@ -481,45 +520,69 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [selectedArtistId, setSelectedArtistId] = useState<string | null>(null);
 
   const [user, setUser] = useState<UserAccount | null>(init.user ?? null);
+  const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
+  const [authModalReason, setAuthModalReason] = useState<string | null>(null);
+  const openAuthModal = useCallback((reason?: string) => {
+    setAuthModalReason(reason || null);
+    setAuthModalOpen(true);
+  }, []);
+  const closeAuthModal = useCallback(() => {
+    setAuthModalOpen(false);
+    setAuthModalReason(null);
+  }, []);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [authLoading, setAuthLoading] = useState<boolean>(false);
   const activeAuthProvider: 'firebase' | 'supabase' | 'local' = isSupabaseConfigured
     ? 'supabase'
-    : 'firebase';
-  const appliedWelcomeUidRef = useRef<string | null>(null);
-  const shouldZeroVotes = !init.votesZeroedV3;
-  const [customArtists, setCustomArtists] = useState<Artist[]>(() => init.customArtists ?? []);
-  const [artists, setArtists] = useState<Artist[]>(() =>
-    buildInitialArtists(init.votesMap, init.customArtists ?? [], shouldZeroVotes)
+    : 'local';
+  const isSuperAdmin = Boolean(
+    user &&
+      user.id !== 'guest-local' &&
+      ((user.email && user.email.trim().toLowerCase() === ADMIN_EMAIL) || user.isAdmin === true)
   );
-  const [wallet, setWallet] = useState<WalletBalances>(() => init.wallet ?? defaultWallet());
+  const appliedWelcomeUidRef = useRef<string | null>(null);
+  const shouldZeroVotes = !init.votesZeroedV3 || !init.countersZeroedV1;
+  const shouldZeroCounters = !init.countersZeroedV1;
+  const [customArtists, setCustomArtists] = useState<Artist[]>(() => init.customArtists ?? []);
+  const [artistOverrides, setArtistOverrides] = useState<Record<string, Partial<Artist>>>(
+    () => init.artistOverrides ?? {}
+  );
+  const [deletedArtistIds, setDeletedArtistIds] = useState<string[]>(
+    () => init.deletedArtistIds ?? []
+  );
+  const [seasonConfig, setSeasonConfig] = useState<SeasonConfig>(() => ({
+    millionVoteEnabled: init.seasonConfig?.millionVoteEnabled ?? true,
+    millionVoteAwardedArtistId: init.seasonConfig?.millionVoteAwardedArtistId ?? null,
+    clashArtistAId: init.seasonConfig?.clashArtistAId || INITIAL_ARTISTS[0]?.id || '',
+    clashArtistBId: init.seasonConfig?.clashArtistBId || INITIAL_ARTISTS[1]?.id || '',
+    seasonEndDate: init.seasonConfig?.seasonEndDate || '2027-01-24T23:59:59Z',
+    globalLettersUnlocked: init.seasonConfig?.globalLettersUnlocked ?? false,
+  }));
+  const [artists, setArtists] = useState<Artist[]>(() => {
+    const base = buildInitialArtists(init.votesMap, init.customArtists ?? [], shouldZeroVotes);
+    const deleted = new Set(init.deletedArtistIds ?? []);
+    const overrides = init.artistOverrides ?? {};
+    return base
+      .filter((a) => !deleted.has(a.id))
+      .map((a) => {
+        const merged = overrides[a.id] ? { ...a, ...overrides[a.id] } : a;
+        return shouldZeroCounters
+          ? {
+              ...merged,
+              free_votes: 0,
+              paid_votes: 0,
+              subscriber_votes: 0,
+              promo_votes: 0,
+              puffs_count: 0,
+            }
+          : merged;
+      });
+  });
+  const [wallet, setWallet] = useState<WalletBalances>(() =>
+    shouldZeroCounters ? defaultWallet() : (init.wallet ?? defaultWallet())
+  );
   const [walletTx, setWalletTx] = useState<WalletTransaction[]>(
-    init.walletTx ?? [
-      {
-        id: 'tx-welcome-h',
-        currency: 'hearts',
-        amount: 10,
-        label: 'Welcome Introductory Reward',
-        source: 'First Entry',
-        createdAt: 'Welcome',
-      },
-      {
-        id: 'tx-welcome-t',
-        currency: 'freeTickets',
-        amount: 5,
-        label: 'Season Opening Free Tickets',
-        source: 'Awards Season 2026',
-        createdAt: 'Welcome',
-      },
-      {
-        id: 'tx-welcome-p',
-        currency: 'puffs',
-        amount: 2,
-        label: 'Configurable Puffs Balance',
-        source: 'Community Preview',
-        createdAt: 'Welcome',
-      },
-    ]
+    shouldZeroCounters ? [] : (init.walletTx ?? [])
   );
   const [specialEventVotes, setSpecialEventVotes] = useState<Record<string, number>>(
     shouldZeroVotes ? {} : (init.specialEventVotes ?? {})
@@ -527,54 +590,105 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [voteHistory, setVoteHistory] = useState<VoteRecord[]>(
     shouldZeroVotes ? [] : (init.voteHistory ?? [])
   );
-  const [missions, setMissions] = useState<MissionItem[]>(init.missions ?? INITIAL_MISSIONS);
-  const [streakDays, setStreakDays] = useState<number>(init.streakDays ?? 1);
-  const [lastShareDate, setLastShareDate] = useState<string>(init.lastShareDate ?? '');
-  const [dailySpinDate, setDailySpinDate] = useState<string>(init.dailySpinDate ?? '');
+  const [missions, setMissions] = useState<MissionItem[]>(
+    shouldZeroCounters ? INITIAL_MISSIONS : (init.missions ?? INITIAL_MISSIONS)
+  );
+  const [streakDays, setStreakDays] = useState<number>(
+    shouldZeroCounters ? 0 : (init.streakDays ?? 0)
+  );
+  const [checkInStreakDays, setCheckInStreakDays] = useState<number>(
+    shouldZeroCounters ? 0 : (init.checkInStreakDays ?? 0)
+  );
+  const [lastCheckInDate, setLastCheckInDate] = useState<string>(() => {
+    if (shouldZeroCounters) return '';
+    if (init.lastCheckInDate) return init.lastCheckInDate;
+    try {
+      return window.localStorage.getItem('vexa_last_checkin_date_v1') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [lastShareDate, setLastShareDate] = useState<string>(
+    shouldZeroCounters ? '' : (init.lastShareDate ?? '')
+  );
+  const [streakResetNotice, setStreakResetNotice] = useState<string | null>(null);
+  const dismissStreakResetNotice = useCallback(() => setStreakResetNotice(null), []);
+  const [dailySpinDate, setDailySpinDate] = useState<string>(
+    shouldZeroCounters ? '' : (init.dailySpinDate ?? '')
+  );
   const [dailyGameHeartsDate, setDailyGameHeartsDate] = useState<string>(
     init.dailyGameHeartsDate ?? todayStr()
   );
   const [dailyGameHeartsEarned, setDailyGameHeartsEarned] = useState<number>(
-    init.dailyGameHeartsDate === todayStr() ? (init.dailyGameHeartsEarned ?? 0) : 0
+    !shouldZeroCounters && init.dailyGameHeartsDate === todayStr()
+      ? (init.dailyGameHeartsEarned ?? 0)
+      : 0
   );
   const [collectedCardIds, setCollectedCardIds] = useState<string[]>(
-    init.collectedCardIds ?? ['cc-kr-3', 'cc-id-1', 'cc-ev-1']
+    shouldZeroCounters ? [] : (init.collectedCardIds ?? [])
   );
-  const [gameHistory, setGameHistory] = useState<GameHistoryEntry[]>(init.gameHistory ?? []);
+  const [gameHistory, setGameHistory] = useState<GameHistoryEntry[]>(
+    shouldZeroCounters ? [] : (init.gameHistory ?? [])
+  );
   const [communities, setCommunities] = useState<Community[]>(() => {
     const bannedPair = ['a', 'o', 'u', 'b', 'o', 'o', 'm'].join('');
-    return (init.communities ?? INITIAL_COMMUNITIES).map((c) => {
-      if (c.artistName.toLowerCase().includes(bannedPair) || c.name.toLowerCase().includes(bannedPair)) {
-        return {
-          ...c,
-          name: c.name.replace(/aouboom/gi, 'JoongDunk'),
-          artistName: c.artistName.replace(/aouboom/gi, 'JoongDunk'),
-          artistId: c.artistId === 'couple-1' && c.artistName.toLowerCase().includes(bannedPair) ? 'couple-3' : c.artistId,
-        };
-      }
-      return c;
-    });
+    const source = Array.isArray(init.communities) ? init.communities : INITIAL_COMMUNITIES;
+    return source
+      .filter((c): c is Community => Boolean(c && typeof c === 'object'))
+      .map((c) => {
+        const artistName = typeof c.artistName === 'string' ? c.artistName : '';
+        const name = typeof c.name === 'string' ? c.name : '';
+        const safePosts = Array.isArray(c.posts) ? c.posts : [];
+        const base: Community =
+          artistName.toLowerCase().includes(bannedPair) || name.toLowerCase().includes(bannedPair)
+            ? {
+                ...c,
+                name: name.replace(/aouboom/gi, 'JoongDunk'),
+                artistName: artistName.replace(/aouboom/gi, 'JoongDunk'),
+                artistId: c.artistId === 'couple-1' && artistName.toLowerCase().includes(bannedPair) ? 'couple-3' : c.artistId,
+                posts: safePosts,
+              }
+            : { ...c, name, artistName, posts: safePosts };
+        if (shouldZeroCounters) {
+          return {
+            ...base,
+            memberCount: 0,
+            activityPoints: 0,
+            joined: false,
+            posts: safePosts.map((p) => ({ ...p, likes: 0 })),
+          };
+        }
+        return base;
+      });
   });
-  const [packages, setPackages] = useState<CommunityPackage[]>(
-    init.packages ?? COMMUNITY_PACKAGES
-  );
+  const [packages, setPackages] = useState<CommunityPackage[]>(() => {
+    const source = Array.isArray(init.packages) ? init.packages : COMMUNITY_PACKAGES;
+    return shouldZeroCounters
+      ? source.map((p) => ({ ...p, raisedUsd: 0, contributors: 0 }))
+      : source;
+  });
   const [letters, setLetters] = useState<StarLetter[]>(() => {
+    if (shouldZeroCounters) return [];
     const bannedPair = ['a', 'o', 'u', 'b', 'o', 'o', 'm'].join('');
-    return (init.letters ?? INITIAL_LETTERS).map((l) => {
-      const sanitizedName = l.artistName.toLowerCase().includes(bannedPair) ? 'JoongDunk' : l.artistName;
-      const sanitizedArtistId = l.artistName.toLowerCase().includes(bannedPair) ? 'couple-3' : l.artistId;
-      return {
-        ...l,
-        artistId: sanitizedArtistId,
-        artistName: sanitizedName,
-        recipientIdImmutable: l.recipientIdImmutable ?? (l.status !== 'Draft'),
-        isLocked: l.isLocked ?? (l.status !== 'Draft'),
-        envelopeId: l.envelopeId ?? 'env-champagne',
-        waxSealId: l.waxSealId ?? 'seal-star',
-        showName: l.showName ?? (l.privacy !== 'anonymous'),
-        showLocation: l.showLocation ?? false,
-      };
-    });
+    const source = Array.isArray(init.letters) ? init.letters : INITIAL_LETTERS;
+    return source
+      .filter((l): l is StarLetter => Boolean(l && typeof l === 'object'))
+      .map((l) => {
+        const artistName = typeof l.artistName === 'string' ? l.artistName : '';
+        const sanitizedName = artistName.toLowerCase().includes(bannedPair) ? 'JoongDunk' : artistName;
+        const sanitizedArtistId = artistName.toLowerCase().includes(bannedPair) ? 'couple-3' : l.artistId;
+        return {
+          ...l,
+          artistId: sanitizedArtistId,
+          artistName: sanitizedName,
+          recipientIdImmutable: l.recipientIdImmutable ?? (l.status !== 'Draft'),
+          isLocked: l.isLocked ?? (l.status !== 'Draft'),
+          envelopeId: l.envelopeId ?? 'env-champagne',
+          waxSealId: l.waxSealId ?? 'seal-star',
+          showName: l.showName ?? (l.privacy !== 'anonymous'),
+          showLocation: l.showLocation ?? false,
+        };
+      });
   });
   const [letterReports, setLetterReports] = useState<LetterReport[]>(init.letterReports ?? []);
   const [letterModerationLogs, setLetterModerationLogs] = useState<LetterModerationLog[]>(
@@ -599,8 +713,10 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [transactions, setTransactions] = useState<PaymentTransaction[]>([]);
   const [serverOwnedItemIds, setServerOwnedItemIds] = useState<string[]>([]);
   const [activeCheckoutProductId, setActiveCheckoutProductId] = useState<string | null>(null);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(
-    init.notifications ?? INITIAL_NOTIFICATIONS
+  const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
+    shouldZeroCounters
+      ? INITIAL_NOTIFICATIONS.map((n) => ({ ...n, read: true }))
+      : (init.notifications ?? INITIAL_NOTIFICATIONS)
   );
   const [adminLogs, setAdminLogs] = useState<AdminLogEntry[]>(
     init.adminLogs ?? [
@@ -725,6 +841,8 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         voteHistory: voteHistory.slice(0, 80),
         missions,
         streakDays,
+        checkInStreakDays,
+        lastCheckInDate,
         lastShareDate,
         dailySpinDate,
         dailyGameHeartsDate,
@@ -740,11 +858,15 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         jan2RevealAppliedV1: true,
         letterBonusAwardedArtistId,
         votesZeroedV3: true,
+        countersZeroedV1: true,
         notifications: notifications.slice(0, 35),
         adminLogs: adminLogs.slice(0, 40),
         categories,
         photoSubmissions: photoSubmissions.slice(0, 20),
         customArtists: customArtists.map((ca) => ({ ...ca, image_url: ca.image_url.startsWith('data:') ? '' : ca.image_url })),
+        artistOverrides,
+        deletedArtistIds,
+        seasonConfig,
       };
       try {
         localStorage.setItem(STATE_KEY, JSON.stringify(payload));
@@ -772,6 +894,8 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     voteHistory,
     missions,
     streakDays,
+    checkInStreakDays,
+    lastCheckInDate,
     lastShareDate,
     dailySpinDate,
     dailyGameHeartsDate,
@@ -790,6 +914,9 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     categories,
     photoSubmissions,
     customArtists,
+    artistOverrides,
+    deletedArtistIds,
+    seasonConfig,
   ]);
 
   // Restore uploaded high-res nominee portraits from IndexedDB
@@ -1130,16 +1257,33 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     const isVip = Boolean(profile.is_vip ?? profile.is_subscriber);
+    const isAdminFlag = Boolean(
+      profile.is_admin ||
+        (profile.email && profile.email.trim().toLowerCase() === ADMIN_EMAIL)
+    );
+    if (typeof profile.streak_days === 'number') {
+      const checkEval = evaluateCalendarStreak(profile.last_checkin || lastCheckInDate, profile.streak_days);
+      setCheckInStreakDays(checkEval.effectiveStreak);
+      setStreakDays((prev) => (prev === 0 && checkEval.effectiveStreak > 0 ? checkEval.effectiveStreak : prev));
+    }
+    if (profile.last_checkin) {
+      setLastCheckInDate(String(profile.last_checkin).slice(0, 10));
+    }
+    if (profile.last_share_date) {
+      setLastShareDate(String(profile.last_share_date).slice(0, 10));
+    }
     setUser((prev) =>
       prev && prev.id === profile.id
         ? {
             ...prev,
             isSubscriber: isVip,
+            isAdmin: isAdminFlag,
+            role: isAdminFlag ? 'admin' : prev.role,
             username: profile.username || prev.username,
           }
         : prev
     );
-  }, []);
+  }, [lastCheckInDate]);
 
   const refreshSupabaseWallet = useCallback(async () => {
     if (!isSupabaseConfigured || !supabase || !user?.id || user.id === 'guest-local') {
@@ -1292,7 +1436,7 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setAuthReady(true);
     });
     return () => unsubscribe();
-  }, [applyRemoteWelcomeGrant, pushToast]);
+  }, [applyRemoteWelcomeGrant, pushToast, syncWalletFromSupabaseProfile]);
 
   const signInWithGoogle = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
     setAuthLoading(true);
@@ -1346,54 +1490,78 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [applyRemoteWelcomeGrant, pushToast]);
 
   const signInWithEmail = useCallback(
-    async (email: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+    async (identifier: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+      const cleanId = identifier.trim().replace(/^@+/, '');
+      if (!cleanId || !password) {
+        return { ok: false, error: 'Please enter your username (or email) and password.' };
+      }
       setAuthLoading(true);
       try {
+        const isEmail = cleanId.includes('@');
         if (isSupabaseConfigured && supabase) {
-          const { data, error } = await signInWithSupabaseEmail(email, password);
+          let emailToUse = cleanId.toLowerCase();
+          if (!isEmail) {
+            const resolved =
+              (await lookupEmailByUsernameInSupabase(cleanId)) ||
+              findLocalEmailByUsername(cleanId);
+            if (!resolved) {
+              return {
+                ok: false,
+                error: `No account found for username "@${cleanId}". Check the spelling or sign in with your email.`,
+              };
+            }
+            emailToUse = resolved;
+          }
+          const { data, error } = await signInWithSupabaseEmail(emailToUse, password);
           if (error) return { ok: false, error: mapAuthErrorMessage(error) };
           if (data.user) {
             const { profile, isNew } = await ensureSupabaseProfile(data.user);
             if (isNew) applyRemoteWelcomeGrant(profile.id, 'Supabase');
           }
           setEnteredGate(true);
-          setRoute('dashboard');
+          setAuthModalOpen(false);
+          setAuthModalReason(null);
           return { ok: true };
         }
 
-        const fbUser = await signInWithFirebaseEmail(email, password);
-        const { profile, isNew } = await ensureFirebaseProfile(fbUser, {
-          authProvider: 'password',
-        });
-        setUser({
-          id: profile.uid,
-          displayName: profile.displayName,
-          email: profile.email,
-          country: (profile.country as VexaCountry | 'Other') || 'Thailand',
-          dateOfBirth: profile.dateOfBirth || '2000-05-15',
-          isMinor: Boolean(profile.isMinor),
-          verified: fbUser.emailVerified,
-          role: profile.role,
-          memberSince: 'December 2026',
-          bio: profile.bio || '',
-          username: profile.username || '',
-          favoriteArtistId: profile.favoriteArtistId || '',
-          isSubscriber: profile.isSubscriber,
-          showBadgesPublic: true,
-          showLettersPublic: true,
-          showActivityPublic: true,
-          badges: ['Verified Member'],
-          onboardingDone: !isNew,
-        });
-        setEnteredGate(true);
-        setRoute('dashboard');
-        if (isNew) {
-          applyRemoteWelcomeGrant(profile.uid, 'Email');
-          setShowOnboarding(true);
-        } else {
-          pushToast(`Welcome back, ${profile.displayName}.`, 'gold');
+        // Local SHA-256 fallback (supports Username + Password or Email + Password without plaintext storage)
+        const localAcct = await verifyLocalAccountLogin(cleanId, password);
+        if (localAcct) {
+          const isOwner = localAcct.email.toLowerCase() === ADMIN_EMAIL || localAcct.isAdmin;
+          setUser({
+            id: localAcct.id,
+            displayName: localAcct.displayName,
+            username: localAcct.username,
+            email: localAcct.email,
+            country: localAcct.country,
+            dateOfBirth: localAcct.dateOfBirth,
+            isMinor: localAcct.isMinor,
+            verified: true,
+            role: isOwner ? 'admin' : 'member',
+            isAdmin: isOwner,
+            memberSince: 'December 2026',
+            bio: '',
+            isSubscriber: localAcct.isVip,
+            showBadgesPublic: true,
+            showLettersPublic: true,
+            showActivityPublic: true,
+            badges: isOwner ? ['Verified Member', 'Platform Owner'] : ['Verified Member'],
+            onboardingDone: true,
+          });
+          setEnteredGate(true);
+          setAuthModalOpen(false);
+          setAuthModalReason(null);
+          pushToast(`Welcome back, @${localAcct.username}!`, 'gold');
+          return { ok: true };
         }
-        return { ok: true };
+
+        // Owner quick-check fallback only if signing in with ADMIN_EMAIL when local registry is empty
+        return {
+          ok: false,
+          error: isEmail
+            ? 'Invalid email or password. If you are new, please create an account first.'
+            : `Username "@${cleanId}" or password is incorrect. Try creating an account first.`,
+        };
       } catch (err) {
         return { ok: false, error: mapAuthErrorMessage(err) };
       } finally {
@@ -1406,19 +1574,44 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const registerWithEmail = useCallback(
     async (data: {
       displayName: string;
-      username?: string;
+      username: string;
       email: string;
       password: string;
       country: VexaCountry | 'Other';
       dateOfBirth: string;
     }): Promise<{ ok: boolean; error?: string }> => {
+      const cleanUsername = (data.username || '').trim().toLowerCase().replace(/^@+/, '');
+      if (!/^[a-z0-9_.]{3,24}$/.test(cleanUsername)) {
+        return {
+          ok: false,
+          error: 'A unique username (3–24 letters, numbers, dots, or underscores) is required.',
+        };
+      }
+      if (!data.email.includes('@')) {
+        return { ok: false, error: 'Please provide a valid email address for recovery & receipts.' };
+      }
+      if (data.password.length < 6) {
+        return { ok: false, error: 'Password must be at least 6 characters.' };
+      }
+
       setAuthLoading(true);
       const isMinor = calcAge(data.dateOfBirth) < 18;
-      const cleanUsername = (data.username || '').trim().toLowerCase().replace(/^@+/, '');
+      const cleanEmail = data.email.trim().toLowerCase();
+      const isOwner = cleanEmail === ADMIN_EMAIL;
+
       try {
+        // Strict uniqueness check before creating account
+        if (isLocalUsernameTaken(cleanUsername)) {
+          return { ok: false, error: `Username "@${cleanUsername}" is already taken. Please pick another.` };
+        }
         if (isSupabaseConfigured && supabase) {
-          const { data: res, error } = await signUpWithSupabaseEmail(data.email, data.password, {
+          const available = await checkUsernameAvailableInSupabase(cleanUsername);
+          if (!available) {
+            return { ok: false, error: `Username "@${cleanUsername}" is already taken. Please pick another.` };
+          }
+          const { data: res, error } = await signUpWithSupabaseEmail(cleanEmail, data.password, {
             displayName: data.displayName,
+            username: cleanUsername,
             country: data.country,
             dateOfBirth: data.dateOfBirth,
             isMinor,
@@ -1427,13 +1620,17 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (res.user && res.session) {
             const { profile, isNew } = await ensureSupabaseProfile(res.user, {
               displayName: data.displayName,
+              username: cleanUsername,
               country: data.country,
               dateOfBirth: data.dateOfBirth,
               isMinor,
             });
-            if (isNew) applyRemoteWelcomeGrant(profile.id, 'Supabase');
+            if (isNew) {
+              applyRemoteWelcomeGrant(profile.id, 'Supabase');
+            }
             setEnteredGate(true);
-            setRoute('dashboard');
+            setAuthModalOpen(false);
+            setAuthModalReason(null);
             setShowOnboarding(true);
           } else {
             pushToast('Account created! Please check your email to confirm your address.', 'gold');
@@ -1441,38 +1638,58 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return { ok: true };
         }
 
-        const fbUser = await signUpWithFirebaseEmail(data.email, data.password, data.displayName);
-        const { profile } = await ensureFirebaseProfile(fbUser, {
+        if (isLocalEmailTaken(cleanEmail)) {
+          return { ok: false, error: 'An account with this email already exists. Try signing in instead.' };
+        }
+        const acctId = uid('usr');
+        const created = await createLocalAccount({
+          id: acctId,
+          username: cleanUsername,
           displayName: data.displayName,
-          username: cleanUsername || undefined,
+          email: cleanEmail,
+          password: data.password,
           country: data.country,
           dateOfBirth: data.dateOfBirth,
           isMinor,
-          authProvider: 'password',
+          isAdmin: isOwner,
         });
         setUser({
-          id: profile.uid,
-          displayName: profile.displayName,
-          username: cleanUsername || profile.username || '',
-          email: profile.email,
-          country: (profile.country as VexaCountry | 'Other') || 'Thailand',
-          dateOfBirth: data.dateOfBirth,
-          isMinor,
-          verified: fbUser.emailVerified,
-          role: profile.role,
+          id: created.id,
+          displayName: created.displayName,
+          username: created.username,
+          email: created.email,
+          country: created.country,
+          dateOfBirth: created.dateOfBirth,
+          isMinor: created.isMinor,
+          verified: true,
+          role: isOwner ? 'admin' : 'member',
+          isAdmin: isOwner,
           memberSince: 'December 2026',
           bio: '',
           isSubscriber: false,
           showBadgesPublic: true,
           showLettersPublic: true,
           showActivityPublic: true,
-          badges: ['Verified Member'],
+          badges: isOwner ? ['Verified Member', 'Platform Owner'] : ['Verified Member'],
           onboardingDone: false,
         });
-        applyRemoteWelcomeGrant(profile.uid, 'Email');
+        setWallet((prev) => ({
+          ...prev,
+          freeTickets: prev.freeTickets + 10,
+          hearts: prev.hearts + 15,
+          puffs: prev.puffs + 3,
+        }));
+        setWalletTx((prev) => [
+          { id: uid('tx'), currency: 'freeTickets', amount: 10, label: 'Welcome Tickets', source: 'Account Sign-Up', createdAt: nowLabel() },
+          { id: uid('tx'), currency: 'hearts', amount: 15, label: 'Welcome Hearts', source: 'Account Sign-Up', createdAt: nowLabel() },
+          { id: uid('tx'), currency: 'puffs', amount: 3, label: 'Welcome Puffs', source: 'Account Sign-Up', createdAt: nowLabel() },
+          ...prev.slice(0, 77),
+        ]);
         setEnteredGate(true);
-        setRoute('dashboard');
+        setAuthModalOpen(false);
+        setAuthModalReason(null);
         setShowOnboarding(true);
+        pushToast(`Welcome @${created.username}! +10 Tickets, +15 Hearts & +3 Puffs granted!`, 'gold');
         return { ok: true };
       } catch (err) {
         return { ok: false, error: mapAuthErrorMessage(err) };
@@ -1644,15 +1861,11 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return next;
       });
 
-      if (user?.id && activeAuthProvider === 'firebase' && auth.currentUser?.uid === user.id) {
-        void updateFirebaseProfileFields(user.id, {
-          displayName: patch.displayName,
+      if (user?.id && activeAuthProvider === 'supabase' && user.id !== 'guest-local') {
+        void updateSupabaseProfileFields(user.id, {
+          display_name: patch.displayName,
           username: patch.username,
-          favoriteArtistId: patch.favoriteArtistId,
-          bio: patch.bio,
           country: patch.country,
-        }).catch(() => {
-          // Non-blocking sync warning already logged by handleFirestoreError
         });
       }
 
@@ -1672,6 +1885,10 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       workNote?: string;
       imageUrl?: string;
     }): Artist | null => {
+      if (!user || user.id === 'guest-local') {
+        openAuthModal('Sign in or create an account to nominate a new artist, group, or couple.');
+        return null;
+      }
       const cleanName = input.name.trim();
       if (!cleanName) return null;
       const duplicate = artistsRef.current.some(
@@ -1682,17 +1899,31 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return null;
       }
 
-      const id = uid(input.kind === 'couple' ? 'fan-couple' : 'fan-solo');
+      const id = uid(
+        input.kind === 'couple'
+          ? 'fan-couple'
+          : input.kind === 'group'
+            ? 'fan-group'
+            : 'fan-solo'
+      );
       const newArtist: Artist = {
         id,
         rank: artistsRef.current.length + 1,
         name: cleanName,
         country: input.country,
-        category: input.category.trim() || (input.kind === 'couple' ? 'On-Screen Couple' : input.kind === 'group' ? 'Music Group' : 'Actor'),
+        category:
+          input.category.trim() ||
+          (input.kind === 'couple'
+            ? 'On-Screen Couple'
+            : input.kind === 'group'
+              ? 'Music / Idol Group'
+              : 'Actor'),
         image_url: input.imageUrl || '',
         is_couple: input.kind === 'couple',
         is_group: input.kind === 'group',
+        entry_type: input.kind,
         isFanAdded: true,
+        isApproved: true,
         partners: input.kind === 'couple' ? input.partners : undefined,
         partner_images: input.kind === 'couple' ? ['', ''] : undefined,
         wiki_query: input.kind !== 'couple' ? cleanName : undefined,
@@ -1713,12 +1944,44 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       setCustomArtists((prev) => [newArtist, ...prev]);
       setArtists((prev) => [newArtist, ...prev]);
+
+      // Auto-create a dedicated Fandom Community for the newly nominated artist / group / couple
+      setCommunities((prev) => {
+        if (prev.some((c) => c.artistId === id)) return prev;
+        const newComm: Community = {
+          id: uid('comm'),
+          name: `${newArtist.name} Sanctuary`,
+          artistId: id,
+          artistName: newArtist.name,
+          country: newArtist.country,
+          description: `Official fan-created community & 3D Wishing Tree hub for ${newArtist.name}.`,
+          creatorName: user.username ? `@${user.username}` : user.displayName,
+          creatorVerified: true,
+          memberCount: 1,
+          joined: true,
+          accent: input.kind === 'group' ? 'orchid' : input.kind === 'couple' ? 'rose' : 'gold',
+          announcement: `Welcome to ${newArtist.name}'s community! Vote, chat, and decorate their dedicated 3D Wishing Tree.`,
+          upcomingEvent: 'Season 2026 Voting Drive & Tree Reveal',
+          activityPoints: 10,
+          posts: [
+            {
+              id: uid('post'),
+              author: user.username ? `@${user.username}` : user.displayName,
+              content: `Just nominated ${newArtist.name} to VEXA 100! Come support them in the arena and leave a sealed wish on their 3D tree.`,
+              createdAt: nowLabel(),
+              likes: 1,
+            },
+          ],
+        };
+        return [newComm, ...prev];
+      });
+
       addNotification(
-        'Added Your Own Artist',
-        `${newArtist.name} (${newArtist.country}) is now live across Discovery, Voting, Trees, Communities & Letters.`,
+        `Added ${input.kind === 'group' ? 'Group' : input.kind === 'couple' ? 'Couple' : 'Artist'}`,
+        `${newArtist.name} (${newArtist.country}) is now live with a dedicated 3D Tree & Fandom Community.`,
         'awards'
       );
-      pushToast(`Added ${newArtist.name}! You can now vote, build a community, or decorate their tree.`, 'gold');
+      pushToast(`Added ${newArtist.name}! Dedicated 3D Tree & Fandom Community created.`, 'gold');
 
       if (!input.imageUrl) {
         window.setTimeout(() => {
@@ -1728,7 +1991,7 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return newArtist;
     },
-    [addNotification, hydrateArtist, pushToast]
+    [addNotification, hydrateArtist, openAuthModal, pushToast, user]
   );
 
   const completeOnboarding = useCallback(() => {
@@ -1753,18 +2016,12 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [addAdminLog, pushToast, user?.displayName]);
 
   const toggleAdminRole = useCallback(() => {
-    setUser((prev) => {
-      if (!prev) return prev;
-      const nextRole = prev.role === 'admin' ? 'member' : 'admin';
-      pushToast(
-        nextRole === 'admin'
-          ? 'Switched to Administrator preview mode.'
-          : 'Returned to standard Member mode.',
-        'orchid'
-      );
-      return { ...prev, role: nextRole };
-    });
-  }, [pushToast]);
+    if (!isSuperAdmin) {
+      pushToast('Super-Admin access is strictly restricted to the platform owner.', 'rose');
+      return;
+    }
+    pushToast('Super-Admin access verified.', 'orchid');
+  }, [isSuperAdmin, pushToast]);
 
   const toggleSubscription = useCallback(() => {
     if (!user) return;
@@ -1803,30 +2060,81 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [addNotification, pushToast, recordCurrency, user]);
 
-  const [lastCheckInDate, setLastCheckInDate] = useState<string>(() => {
-    try {
-      return window.localStorage.getItem('vexa_last_checkin_date_v1') || '';
-    } catch {
-      return '';
+  // Strict calendar-day streak check & missed-day reset
+  const evaluateStreaksNow = useCallback(() => {
+    let anyReset = false;
+    const shareEval = evaluateCalendarStreak(lastShareDate, streakDays);
+    if (shareEval.didReset) {
+      setStreakDays(0);
+      anyReset = true;
+      if (user?.id && user.id !== 'guest-local' && isSupabaseConfigured) {
+        void updateSupabaseProfileFields(user.id, { streak_days: 0 });
+      }
     }
-  });
+    const checkEval = evaluateCalendarStreak(lastCheckInDate, checkInStreakDays);
+    if (checkEval.didReset) {
+      setCheckInStreakDays(0);
+      anyReset = true;
+      if (user?.id && user.id !== 'guest-local' && isSupabaseConfigured) {
+        void updateSupabaseProfileFields(user.id, { streak_days: 0 });
+      }
+    }
+    if (anyReset) {
+      setStreakResetNotice(
+        'You missed a day! Your streak restarted at Day 1 — claim today to begin climbing again!'
+      );
+    }
+  }, [checkInStreakDays, lastCheckInDate, lastShareDate, streakDays, user?.id]);
+
+  // Evaluate calendar streaks automatically on mount / login
+  useEffect(() => {
+    evaluateStreaksNow();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+
+  // Pull live seasonConfig from Supabase vexa_settings if configured
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    let active = true;
+    void fetchSupabaseSetting<Partial<SeasonConfig>>('season_config').then((remote) => {
+      if (!active || !remote || typeof remote !== 'object') return;
+      setSeasonConfig((prev) => ({ ...prev, ...remote }));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const performDailyCheckIn = useCallback(() => {
-    const t = todayStr();
-    if (lastCheckInDate === t) {
-      pushToast('Daily check-in already claimed today (+3 ❤️). Come back tomorrow!', 'neutral');
+    if (!user || user.id === 'guest-local') {
+      openAuthModal('Sign in or create an account to claim daily rewards.');
       return;
     }
+    const t = todayStr();
+    const checkEval = evaluateCalendarStreak(lastCheckInDate, checkInStreakDays);
+    if (checkEval.claimedToday) {
+      pushToast('Daily check-in already claimed today (+3 ❤️). Unlocks tomorrow at 00:00 UTC!', 'neutral');
+      return;
+    }
+    const nextCheckStreak = checkEval.didReset ? 1 : checkEval.effectiveStreak + 1;
     setLastCheckInDate(t);
+    setCheckInStreakDays(nextCheckStreak);
+    setStreakResetNotice(null);
     try {
       window.localStorage.setItem('vexa_last_checkin_date_v1', t);
     } catch {
       // Ignore storage errors
     }
-    recordCurrency('hearts', 3, 'Daily Check-In Reward', 'Daily Check-In');
+    if (isSupabaseConfigured && user.id !== 'guest-local') {
+      void updateSupabaseProfileFields(user.id, {
+        last_checkin: t,
+        streak_days: nextCheckStreak,
+      });
+    }
+    recordCurrency('hearts', 3, `Daily Check-In (Day ${nextCheckStreak})`, 'Daily Check-In');
     recordCurrency('xp', 15, 'Daily Check-In XP', 'Daily Check-In');
-    pushToast('Daily check-in claimed! +3 ❤️ Hearts & +15 XP added to your wallet.', 'gold');
-  }, [lastCheckInDate, pushToast, recordCurrency]);
+    pushToast(`Day ${nextCheckStreak} check-in claimed! +3 ❤️ Hearts & +15 XP added!`, 'gold');
+  }, [checkInStreakDays, lastCheckInDate, openAuthModal, pushToast, recordCurrency, user]);
 
   const addHeartsAndXp = useCallback(
     (
@@ -1879,6 +2187,10 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       amount: number;
       isSpecialEvent?: boolean;
     }): boolean => {
+      if (!user || user.id === 'guest-local') {
+        openAuthModal('Sign in or create a free account to cast your vote.');
+        return false;
+      }
       const target = artistsRef.current.find((a) => a.id === artistId);
       if (!target || amount <= 0) return false;
 
@@ -1953,7 +2265,7 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       return true;
     },
-    [pushToast, recordCurrency, updateMissionProgress, wallet]
+    [openAuthModal, pushToast, recordCurrency, updateMissionProgress, user, wallet]
   );
 
   const purchaseSandboxTickets = useCallback(
@@ -1977,6 +2289,10 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Missions & Streak
   const claimMission = useCallback(
     (missionId: string) => {
+      if (!user || user.id === 'guest-local') {
+        openAuthModal('Sign in or create an account to claim mission rewards.');
+        return;
+      }
       const m = missions.find((x) => x.id === missionId);
       if (!m || m.claimed || m.progress < m.goal) return;
       setMissions((prev) =>
@@ -1992,19 +2308,32 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       pushToast(`Claimed +${m.rewardHearts} Hearts & +${m.rewardXp} XP!`, 'gold');
     },
-    [missions, pushToast, recordCurrency]
+    [missions, openAuthModal, pushToast, recordCurrency, user]
   );
 
-  // Daily Share Streak: Days 1-5 => +3 Hearts, Days 6-10 => +10 Hearts, Day 11 => Mystery Gift (10..200 Hearts) + 2 Tickets
+  // Daily Share Streak: strict calendar day gating + missed-day reset to Day 1
   const performDailyShare = useCallback(() => {
-    const t = todayStr();
-    if (lastShareDate === t) {
-      pushToast('Daily share already completed today. Come back tomorrow!', 'neutral');
+    if (!user || user.id === 'guest-local') {
+      openAuthModal('Sign in or create an account to log your daily share streak.');
       return;
     }
-    const nextStreak = streakDays + 1;
+    const t = todayStr();
+    const shareEval = evaluateCalendarStreak(lastShareDate, streakDays);
+    if (shareEval.claimedToday) {
+      pushToast('Daily share already completed today. Unlocks tomorrow at 00:00 UTC!', 'neutral');
+      return;
+    }
+    const nextStreak = shareEval.didReset ? 1 : shareEval.effectiveStreak + 1;
     setStreakDays(nextStreak);
     setLastShareDate(t);
+    setStreakResetNotice(null);
+
+    if (isSupabaseConfigured && user.id !== 'guest-local') {
+      void updateSupabaseProfileFields(user.id, {
+        streak_days: nextStreak,
+        last_share_date: t,
+      });
+    }
 
     if (nextStreak === 11) {
       const mysteryPool = [10, 20, 40, 60, 80, 100, 120, 140, 160, 180, 200];
@@ -2035,7 +2364,7 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
       )
     );
     pushToast(`Share verified! Day ${nextStreak} streak — +${reward} ❤️ Hearts added!`, 'gold');
-  }, [lastShareDate, pushToast, recordCurrency, streakDays]);
+  }, [lastShareDate, openAuthModal, pushToast, recordCurrency, streakDays, user]);
 
   const claimSpinReward = useCallback(
     (label: string, hearts: number, xp: number, cardId?: string) => {
@@ -2237,7 +2566,7 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
             ? {
                 ...c,
                 joined: joining,
-                memberCount: Math.max(1, c.memberCount + (joining ? 1 : -1)),
+                memberCount: Math.max(0, c.memberCount + (joining ? 1 : -1)),
                 activityPoints: c.activityPoints + (joining ? 15 : 0),
               }
             : c
@@ -2355,7 +2684,9 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [packages, pushToast, user?.isMinor]
   );
 
-  const isLettersRevealed = Date.now() >= Date.parse(letterRevealDate || '2026-12-31T23:59:59Z');
+  const isLettersRevealed =
+    seasonConfig.globalLettersUnlocked ||
+    Date.now() >= Date.parse(letterRevealDate || '2026-12-31T23:59:59Z');
 
   const setLetterRevealDate = useCallback(
     (iso: string) => {
@@ -2688,9 +3019,8 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const requireSignIn = useCallback(() => {
     setActiveCheckoutProductId(null);
-    setEnteredGate(false);
-    pushToast('Please sign in first to complete your purchase.', 'gold');
-  }, [pushToast]);
+    openAuthModal('Please sign in or create an account to continue.');
+  }, [openAuthModal]);
 
   const openCheckout = useCallback(
     (productId: string) => {
@@ -2916,6 +3246,138 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
   }, []);
 
+  const updateSeasonConfig = useCallback(
+    (patch: Partial<SeasonConfig>) => {
+      if (!isSuperAdmin) {
+        pushToast('Super-Admin access required.', 'rose');
+        return;
+      }
+      setSeasonConfig((prev) => {
+        const next = { ...prev, ...patch };
+        if (isSupabaseConfigured) {
+          void saveSupabaseSetting('season_config', next);
+        }
+        return next;
+      });
+      addAdminLog('Updated Season / Event Config', Object.keys(patch).join(', '));
+      pushToast('Season settings saved.', 'gold');
+    },
+    [addAdminLog, isSuperAdmin, pushToast]
+  );
+
+  const adminUpdateArtist = useCallback(
+    (artistId: string, patch: Partial<Artist>) => {
+      if (!isSuperAdmin) {
+        pushToast('Super-Admin access required.', 'rose');
+        return;
+      }
+      const normalizedPatch: Partial<Artist> = { ...patch };
+      if (patch.entry_type) {
+        normalizedPatch.is_couple = patch.entry_type === 'couple';
+        normalizedPatch.is_group = patch.entry_type === 'group';
+      }
+      setArtists((prev) =>
+        prev.map((a) => (a.id === artistId ? { ...a, ...normalizedPatch } : a))
+      );
+      setCustomArtists((prev) =>
+        prev.map((a) => (a.id === artistId ? { ...a, ...normalizedPatch } : a))
+      );
+      setArtistOverrides((prev) => ({
+        ...prev,
+        [artistId]: { ...(prev[artistId] || {}), ...normalizedPatch },
+      }));
+      addAdminLog('Edited Nominee', `${artistId} (${Object.keys(normalizedPatch).join(', ')})`);
+      pushToast('Nominee updated.', 'gold');
+    },
+    [addAdminLog, isSuperAdmin, pushToast]
+  );
+
+  const adminDeleteArtist = useCallback(
+    (artistId: string) => {
+      if (!isSuperAdmin) {
+        pushToast('Super-Admin access required.', 'rose');
+        return;
+      }
+      const target = artistsRef.current.find((a) => a.id === artistId);
+      setArtists((prev) => prev.filter((a) => a.id !== artistId));
+      setCustomArtists((prev) => prev.filter((a) => a.id !== artistId));
+      setDeletedArtistIds((prev) => (prev.includes(artistId) ? prev : [...prev, artistId]));
+      addAdminLog('Removed Nominee', target?.name || artistId);
+      pushToast(`Removed ${target?.name || 'nominee'} from listings.`, 'orchid');
+    },
+    [addAdminLog, isSuperAdmin, pushToast]
+  );
+
+  const adminUpdatePackage = useCallback(
+    (packageId: string, patch: Partial<Pick<CommunityPackage, 'goalUsd' | 'raisedUsd' | 'title'>>) => {
+      if (!isSuperAdmin) {
+        pushToast('Super-Admin access required.', 'rose');
+        return;
+      }
+      setPackages((prev) => prev.map((p) => (p.id === packageId ? { ...p, ...patch } : p)));
+      addAdminLog('Updated Billboard Drive', `${packageId}`);
+      pushToast('Billboard Drive updated.', 'gold');
+    },
+    [addAdminLog, isSuperAdmin, pushToast]
+  );
+
+  const adminDeleteCommunityPost = useCallback(
+    (communityId: string, postId: string) => {
+      if (!isSuperAdmin) {
+        pushToast('Super-Admin access required.', 'rose');
+        return;
+      }
+      setCommunities((prev) =>
+        prev.map((c) =>
+          c.id === communityId
+            ? { ...c, posts: c.posts.filter((p) => p.id !== postId) }
+            : c
+        )
+      );
+      addAdminLog('Deleted Community Post', `${communityId}:${postId}`);
+      pushToast('Removed community message.', 'orchid');
+    },
+    [addAdminLog, isSuperAdmin, pushToast]
+  );
+
+  const adminToggleGlobalLettersUnlocked = useCallback(
+    async (unlocked: boolean) => {
+      if (!isSuperAdmin) {
+        pushToast('Super-Admin access required.', 'rose');
+        return;
+      }
+      setSeasonConfig((prev) => {
+        const next = { ...prev, globalLettersUnlocked: unlocked };
+        if (isSupabaseConfigured) {
+          void saveSupabaseSetting('season_config', next);
+        }
+        return next;
+      });
+      await setGlobalTreesUnlocked(unlocked);
+      addAdminLog('Global Holiday Reveal Switch', unlocked ? 'UNLOCKED' : 'LOCKED');
+      pushToast(
+        unlocked ? 'All 3D tree letters UNLOCKED globally.' : 'All 3D tree letters LOCKED until Reveal Day.',
+        'gold'
+      );
+    },
+    [addAdminLog, isSuperAdmin, pushToast]
+  );
+
+  const adminApplyWalletDelta = useCallback(
+    (delta: { hearts?: number; freeTickets?: number; puffs?: number }) => {
+      if (!isSuperAdmin) {
+        pushToast('Super-Admin access required.', 'rose');
+        return;
+      }
+      if (delta.hearts) recordCurrency('hearts', delta.hearts, 'Super-Admin Wallet Adjustment', 'Admin');
+      if (delta.freeTickets) recordCurrency('freeTickets', delta.freeTickets, 'Super-Admin Wallet Adjustment', 'Admin');
+      if (delta.puffs) recordCurrency('puffs', delta.puffs, 'Super-Admin Wallet Adjustment', 'Admin');
+      addAdminLog('Admin Wallet Adjustment', JSON.stringify(delta));
+      pushToast('Wallet updated.', 'gold');
+    },
+    [addAdminLog, isSuperAdmin, pushToast, recordCurrency]
+  );
+
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   return (
@@ -2932,6 +3394,11 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         activeCategoryFilter,
         setActiveCategoryFilter,
         user,
+        isSuperAdmin,
+        authModalOpen,
+        authModalReason,
+        openAuthModal,
+        closeAuthModal,
         authReady,
         authLoading,
         activeAuthProvider,
@@ -2968,7 +3435,12 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         purchaseSandboxTickets,
         missions,
         streakDays,
+        checkInStreakDays,
         lastCheckInDate,
+        lastShareDate,
+        streakResetNotice,
+        dismissStreakResetNotice,
+        evaluateStreaksNow,
         performDailyCheckIn,
         claimMission,
         performDailyShare,
@@ -3024,6 +3496,14 @@ export const VexaProvider: React.FC<{ children: React.ReactNode }> = ({ children
         reviewPhotoSubmission,
         adminLogs,
         grantPromoVotesToSpecialWinner,
+        seasonConfig,
+        updateSeasonConfig,
+        adminUpdateArtist,
+        adminDeleteArtist,
+        adminUpdatePackage,
+        adminDeleteCommunityPost,
+        adminToggleGlobalLettersUnlocked,
+        adminApplyWalletDelta,
         notifications,
         unreadCount,
         markAllNotificationsRead,

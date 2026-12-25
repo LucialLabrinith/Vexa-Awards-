@@ -51,6 +51,7 @@ export interface Artist {
   image_url: string;
   is_couple: boolean;
   is_group?: boolean;
+  entry_type?: 'solo' | 'group' | 'couple';
   partners?: [string, string];
   partner_images?: [string, string];
   wiki_query?: string;
@@ -63,6 +64,15 @@ export interface Artist {
   puffs_count: number;
   work_note?: string;
   isFanAdded?: boolean;
+  isFeatured?: boolean;
+  isApproved?: boolean;
+}
+
+export function getArtistEntryType(artist: Pick<Artist, 'is_couple' | 'is_group' | 'entry_type'>): 'solo' | 'group' | 'couple' {
+  if (artist.entry_type) return artist.entry_type;
+  if (artist.is_couple) return 'couple';
+  if (artist.is_group) return 'group';
+  return 'solo';
 }
 
 export type PhotoTarget = 'primary' | 'partner0' | 'partner1';
@@ -90,6 +100,7 @@ export interface UserAccount {
   isMinor: boolean;
   verified: boolean;
   role: 'member' | 'admin';
+  isAdmin?: boolean;
   memberSince: string;
   bio: string;
   isSubscriber: boolean;
@@ -100,6 +111,15 @@ export interface UserAccount {
   showActivityPublic: boolean;
   badges: string[];
   onboardingDone: boolean;
+}
+
+export interface SeasonConfig {
+  millionVoteEnabled: boolean;
+  millionVoteAwardedArtistId: string | null;
+  clashArtistAId: string;
+  clashArtistBId: string;
+  seasonEndDate: string;
+  globalLettersUnlocked: boolean;
 }
 
 export interface WalletBalances {

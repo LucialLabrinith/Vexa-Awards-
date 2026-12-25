@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Heart,
   Ticket,
@@ -8,24 +8,46 @@ import {
   ShieldCheck,
   Wallet,
   Flame,
+  Clock,
+  X,
 } from 'lucide-react';
 import { useVexa } from '../context/VexaContext';
 import type { CurrencyKey } from '../types/vexa';
 import { VexaMascotAvatar } from './VexaMascots';
+import {
+  formatCountdownHms,
+  getMsUntilNextUtcMidnight,
+  getUtcDateStr,
+} from '../utils/dailyStreak';
 
 export const MissionsPage: React.FC = () => {
   const {
     missions,
     streakDays,
+    checkInStreakDays,
     lastCheckInDate,
+    lastShareDate,
+    streakResetNotice,
+    dismissStreakResetNotice,
+    evaluateStreaksNow,
     performDailyCheckIn,
     claimMission,
     performDailyShare,
     wallet,
   } = useVexa();
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    evaluateStreaksNow();
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const todayIso = getUtcDateStr(new Date(nowMs));
   const checkedInToday = lastCheckInDate === todayIso;
+  const sharedToday = lastShareDate === todayIso;
+  const nextUnlockHms = formatCountdownHms(getMsUntilNextUtcMidnight(new Date(nowMs)));
 
   const streakTier =
     streakDays >= 11
@@ -36,6 +58,28 @@ export const MissionsPage: React.FC = () => {
 
   return (
     <div className="space-y-8 vexa-page-enter">
+      {streakResetNotice && (
+        <div
+          role="status"
+          className="rounded-2xl border border-[#E88DAF]/60 bg-[#2A1728]/90 p-4 flex items-center justify-between gap-4 shadow-lg"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <VexaMascotAvatar id="rose" size="sm" animate />
+            <p className="text-xs sm:text-sm font-medium text-[#FBD3E2]">
+              {streakResetNotice}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={dismissStreakResetNotice}
+            aria-label="Dismiss notice"
+            className="h-7 w-7 shrink-0 rounded-lg border border-[#E88DAF]/40 flex items-center justify-center text-[#FBD3E2] cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       <section className="vexa-panel-gold rounded-2xl p-7 flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div className="flex items-start gap-4">
           <VexaMascotAvatar id="orchid" size="md" className="hidden sm:block mt-1" />
@@ -43,7 +87,7 @@ export const MissionsPage: React.FC = () => {
             <p className="text-xs font-medium text-[#E88DAF]">Daily Rewards &amp; Missions</p>
             <h1 className="mt-1 font-display text-4xl font-semibold">Earn Hearts Every Day</h1>
             <p className="mt-2 max-w-[56ch] text-sm vexa-text-muted">
-              First sign-in grants <strong>10 Hearts</strong>. Daily check-in awards <strong>+3 Hearts</strong>. Sharing grants <strong>+3 Hearts</strong> (Days 1–5), <strong>+10 Hearts</strong> (Days 6–10), and on <strong>Day 11 a Mystery Gift</strong> (10–200 Hearts + 2 Tickets)!
+              First sign-up grants <strong>10 Tickets · 15 Hearts · 3 Puffs</strong>. Daily check-in awards <strong>+3 Hearts</strong> (once per calendar day — missing a day resets your streak to Day 1!). Sharing grants <strong>+3 Hearts</strong> (Days 1–5), <strong>+10 Hearts</strong> (Days 6–10), and on <strong>Day 11 a Mystery Gift</strong> (10–200 Hearts + 2 Tickets)!
             </p>
           </div>
         </div>
@@ -57,7 +101,9 @@ export const MissionsPage: React.FC = () => {
             <p className="mt-1 font-mono text-3xl font-semibold text-[#D9B978] tabular-nums">
               Day {streakDays}
             </p>
-            <p className="text-[11px] vexa-text-muted">{streakTier}</p>
+            <p className="text-[11px] vexa-text-muted">
+              {streakTier} · Check-in: Day {checkInStreakDays}
+            </p>
           </div>
           <button
             type="button"
@@ -65,20 +111,39 @@ export const MissionsPage: React.FC = () => {
             disabled={checkedInToday}
             className={`inline-flex h-11 items-center gap-2 rounded-xl px-4 text-xs font-semibold whitespace-nowrap ${
               checkedInToday
-                ? 'border border-[#D9B978]/40 text-[#D9B978] cursor-default'
+                ? 'border border-[#D9B978]/40 text-[#D9B978] cursor-not-allowed opacity-90'
                 : 'bg-[#D9B978] text-[#17121F] hover:bg-[#EFD69F] cursor-pointer'
             }`}
           >
-            <Heart className="h-4 w-4" aria-hidden="true" />
-            <span>{checkedInToday ? 'Checked In Today ✓' : 'Daily Check-In (+3 ❤️)'}</span>
+            {checkedInToday ? (
+              <Clock className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Heart className="h-4 w-4" aria-hidden="true" />
+            )}
+            <span className="font-mono tabular-nums">
+              {checkedInToday
+                ? `Next reward unlocks in ${nextUnlockHms}`
+                : 'Daily Check-In (+3 ❤️)'}
+            </span>
           </button>
           <button
             type="button"
             onClick={performDailyShare}
-            className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#E88DAF] px-5 text-xs font-semibold text-[#17121F] hover:opacity-90 cursor-pointer whitespace-nowrap"
+            disabled={sharedToday}
+            className={`inline-flex h-11 items-center gap-2 rounded-xl px-5 text-xs font-semibold whitespace-nowrap ${
+              sharedToday
+                ? 'border border-[#E88DAF]/45 text-[#E88DAF] cursor-not-allowed opacity-90'
+                : 'bg-[#E88DAF] text-[#17121F] hover:opacity-90 cursor-pointer'
+            }`}
           >
-            <Share2 className="h-4 w-4" aria-hidden="true" />
-            <span>Log Daily Share</span>
+            {sharedToday ? (
+              <Clock className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Share2 className="h-4 w-4" aria-hidden="true" />
+            )}
+            <span className="font-mono tabular-nums">
+              {sharedToday ? `Share unlocks in ${nextUnlockHms}` : 'Log Daily Share'}
+            </span>
           </button>
         </div>
       </section>

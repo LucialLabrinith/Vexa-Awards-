@@ -133,6 +133,60 @@ export async function setArtistTreeUnlocked(
   }
 }
 
+export async function fetchAllTreeOrnaments(): Promise<TreeOrnamentRecord[]> {
+  const local = readLocalAll();
+  if (isSupabaseConfigured && supabase) {
+    try {
+      const { data, error } = await supabase
+        .from('tree_ornaments')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(200);
+      if (!error && Array.isArray(data)) {
+        const localOnly = local.filter((l) => !data.some((d) => d.id === l.id));
+        return [...(data as TreeOrnamentRecord[]), ...localOnly];
+      }
+    } catch {
+      // Fall back to local cache
+    }
+  }
+  return local.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+}
+
+export async function deleteTreeOrnament(ornamentId: string): Promise<boolean> {
+  const next = readLocalAll().filter((item) => item.id !== ornamentId);
+  writeLocalAll(next);
+
+  if (isSupabaseConfigured && supabase) {
+    try {
+      const { error } = await supabase
+        .from('tree_ornaments')
+        .delete()
+        .eq('id', ornamentId);
+      if (error) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+export async function setGlobalTreesUnlocked(unlocked: boolean): Promise<void> {
+  const next = readLocalAll().map((item) => ({ ...item, is_unlocked: unlocked }));
+  writeLocalAll(next);
+
+  if (isSupabaseConfigured && supabase) {
+    try {
+      await supabase
+        .from('tree_ornaments')
+        .update({ is_unlocked: unlocked })
+        .neq('id', '00000000-0000-0000-0000-000000000000');
+    } catch {
+      // Ignore if RLS blocks non-admin update
+    }
+  }
+}
+
 export function subscribeToArtistTreeOrnaments(
   artistId: string,
   onInsert: (row: TreeOrnamentRecord) => void,

@@ -52,7 +52,7 @@ export const WelcomeGatePage: React.FC = () => {
     e.preventDefault();
     setFormError('');
     if (!email.trim() || !password) {
-      setFormError('Please enter both your email and password.');
+      setFormError('Please enter both your username (or email) and password.');
       return;
     }
     const res = await signInWithEmail(email.trim(), password);
@@ -68,12 +68,17 @@ export const WelcomeGatePage: React.FC = () => {
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
+    const cleanHandle = regUsername.trim().toLowerCase().replace(/^@+/, '');
+    if (!/^[a-z0-9_.]{3,24}$/.test(cleanHandle)) {
+      setFormError('A unique username (3–24 letters, numbers, dots, or underscores) is required.');
+      return;
+    }
     if (!displayName.trim()) {
       setFormError('Please enter your display name.');
       return;
     }
     if (!regEmail.includes('@')) {
-      setFormError('Please provide a valid email address.');
+      setFormError('Please provide a valid email address for recovery & Razorpay receipts.');
       return;
     }
     if (regPassword.length < 6) {
@@ -88,11 +93,6 @@ export const WelcomeGatePage: React.FC = () => {
       setFormError('Please accept the Terms and Privacy Policy to continue.');
       return;
     }
-    const cleanHandle = regUsername.trim().toLowerCase().replace(/^@+/, '');
-    if (cleanHandle && !/^[a-z0-9_.]{3,24}$/.test(cleanHandle)) {
-      setFormError('Username must be 3–24 letters, numbers, dots, or underscores.');
-      return;
-    }
     if (!country) {
       setFormError('Please select your country.');
       return;
@@ -103,7 +103,7 @@ export const WelcomeGatePage: React.FC = () => {
     }
     const res = await registerWithEmail({
       displayName,
-      username: cleanHandle || undefined,
+      username: cleanHandle,
       email: regEmail,
       password: regPassword,
       country,
@@ -307,14 +307,15 @@ export const WelcomeGatePage: React.FC = () => {
               <form onSubmit={handleLogin} className="space-y-4">
                 <div>
                   <label className="block text-xs font-medium text-[#D5C9DF] mb-1.5">
-                    Email
+                    Username or Email
                   </label>
                   <input
-                    type="email"
+                    type="text"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@example.com"
+                    placeholder="@starlight_fan or you@example.com"
+                    autoComplete="username"
                     className="h-11 w-full rounded-lg border border-[#3B2A4A] bg-[#140F1D] px-3.5 text-sm text-white placeholder:text-[#7F6E90] focus:border-[#D9B978] focus:outline-none"
                   />
                 </div>
@@ -422,13 +423,14 @@ export const WelcomeGatePage: React.FC = () => {
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-[#D5C9DF] mb-1">
-                      Username (@handle)
+                      Unique Username *
                     </label>
                     <input
                       type="text"
+                      required
                       value={regUsername}
                       onChange={(e) => setRegUsername(e.target.value.replace(/^@+/, ''))}
-                      placeholder="e.g. starlight_fan"
+                      placeholder="starlight_fan"
                       className="h-10 w-full rounded-lg border border-[#3B2A4A] bg-[#140F1D] px-3 text-sm text-white placeholder:text-[#7F6E90] focus:border-[#D9B978] focus:outline-none"
                     />
                   </div>

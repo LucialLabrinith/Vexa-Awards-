@@ -20,6 +20,8 @@ export const VotingPage: React.FC = () => {
     specialEventVotes,
     openCheckout,
     user,
+    isSuperAdmin,
+    seasonConfig,
     grantPromoVotesToSpecialWinner,
     setRoute,
     setSelectedArtistId,
@@ -218,19 +220,93 @@ export const VotingPage: React.FC = () => {
         </div>
       </header>
 
+      {/* Live 1v1 Fandom Clash Banner (configured in Super-Admin Command Center) */}
+      {(() => {
+        const clashA = seasonConfig.clashArtistAId
+          ? artists.find((a) => a.id === seasonConfig.clashArtistAId)
+          : null;
+        const clashB = seasonConfig.clashArtistBId
+          ? artists.find((a) => a.id === seasonConfig.clashArtistBId)
+          : null;
+        if (!clashA || !clashB || clashA.id === clashB.id) return null;
+        const totalA =
+          clashA.free_votes + clashA.paid_votes + (clashA.subscriber_votes ?? 0) + (clashA.promo_votes ?? 0);
+        const totalB =
+          clashB.free_votes + clashB.paid_votes + (clashB.subscriber_votes ?? 0) + (clashB.promo_votes ?? 0);
+        const sum = Math.max(1, totalA + totalB);
+        const pctA = Math.round((totalA / sum) * 100);
+        return (
+          <section className="rounded-2xl border border-[#D9B978]/45 bg-[#20162D]/95 p-5 sm:p-6 shadow-xl">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+              <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#D9B978]">
+                <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Featured 1v1 Fandom Clash</span>
+              </p>
+              <span className="text-[11px] vexa-text-muted">Live combined ledger totals</span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-11 gap-3 items-center">
+              <button
+                type="button"
+                onClick={() => handleQuickVoteNominee(clashA.id)}
+                className="md:col-span-5 flex items-center justify-between gap-3 rounded-xl border border-[#B98AE8]/40 bg-[#17121F] px-4 py-3 text-left hover:border-[#D9B978] cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <p className="font-display text-lg font-semibold truncate text-white">{clashA.name}</p>
+                  <p className="text-[11px] font-mono text-[#D9B978] tabular-nums">
+                    {totalA.toLocaleString()} votes ({pctA}%)
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-lg bg-[#8FD8FF] px-3 py-1.5 text-xs font-bold text-[#17121F]">
+                  👑 Vote
+                </span>
+              </button>
+              <div className="md:col-span-1 text-center font-display text-sm font-bold text-[#E88DAF]">
+                VS
+              </div>
+              <button
+                type="button"
+                onClick={() => handleQuickVoteNominee(clashB.id)}
+                className="md:col-span-5 flex items-center justify-between gap-3 rounded-xl border border-[#E88DAF]/40 bg-[#17121F] px-4 py-3 text-left hover:border-[#D9B978] cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <p className="font-display text-lg font-semibold truncate text-white">{clashB.name}</p>
+                  <p className="text-[11px] font-mono text-[#E88DAF] tabular-nums">
+                    {totalB.toLocaleString()} votes ({100 - pctA}%)
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-lg bg-[#8FD8FF] px-3 py-1.5 text-xs font-bold text-[#17121F]">
+                  👑 Vote
+                </span>
+              </button>
+            </div>
+            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[#17121F] flex">
+              <div className="h-full bg-[#B98AE8] transition-all duration-500" style={{ width: `${pctA}%` }} />
+              <div className="h-full bg-[#E88DAF] transition-all duration-500" style={{ width: `${100 - pctA}%` }} />
+            </div>
+          </section>
+        );
+      })()}
+
       {/* Special Event Banner */}
       {mode === 'special' && (
         <section className="vexa-panel-gold rounded-2xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div>
             <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[#B98AE8]">
               <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Special Voting Event · Separate Ledger</span>
+              <span>
+                Special Voting Event · {seasonConfig.millionVoteEnabled ? 'Live Separate Ledger' : 'Paused by Admin'}
+              </span>
             </p>
             <h2 className="mt-2 font-display text-3xl sm:text-4xl font-semibold">
               {SPECIAL_EVENT.title}
             </h2>
             <p className="mt-1.5 text-sm text-[#D9B978]">{SPECIAL_EVENT.subtitle}</p>
             <p className="mt-2 max-w-[64ch] text-xs vexa-text-muted">{SPECIAL_EVENT.rules}</p>
+            {!seasonConfig.millionVoteEnabled && (
+              <p className="mt-3 inline-block rounded-lg border border-[#E88DAF]/45 bg-[#E88DAF]/12 px-3 py-1.5 text-xs text-[#FBD3E2]">
+                This Million Vote round is currently paused by the VEXA 100 event team. Standard voting remains open.
+              </p>
+            )}
           </div>
           <div className="shrink-0 space-y-2 text-left lg:text-right">
             <p className="inline-flex items-center gap-1.5 text-xs vexa-text-muted">
@@ -240,7 +316,7 @@ export const VotingPage: React.FC = () => {
             <p className="font-mono text-xl font-semibold text-[#D9B978] tabular-nums">
               1,000,000 Promo Votes
             </p>
-            {user?.role === 'admin' && (
+            {isSuperAdmin && (
               <button
                 type="button"
                 onClick={grantPromoVotesToSpecialWinner}

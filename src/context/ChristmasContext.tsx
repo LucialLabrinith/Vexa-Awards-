@@ -39,6 +39,7 @@ interface PersistedChristmas {
   challengeEntries: ChallengeTreeEntry[];
   hasSubmittedChallenge: boolean;
   hasVotedChallenge: boolean;
+  christmasZeroedV1?: boolean;
 }
 
 function loadChristmas(): Partial<PersistedChristmas> {
@@ -109,14 +110,17 @@ export const ChristmasProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     init.christmasEnabled ?? true
   );
   const [snowEnabled, setSnowEnabled] = useState<boolean>(init.snowEnabled ?? true);
+  const needsZeroReset = !init.christmasZeroedV1;
   const [dailyDecDate, setDailyDecDate] = useState<string>(init.dailyDecDate ?? todayIST);
   const [dailyDecUsed, setDailyDecUsed] = useState<number>(
-    init.dailyDecDate === todayIST ? (init.dailyDecUsed ?? 0) : 0
+    !needsZeroReset && init.dailyDecDate === todayIST ? (init.dailyDecUsed ?? 0) : 0
   );
   const [adventClaimedDays, setAdventClaimedDays] = useState<number[]>(
-    init.adventClaimedDays ?? []
+    needsZeroReset ? [] : (init.adventClaimedDays ?? [])
   );
-  const [mysteryGiftDate, setMysteryGiftDate] = useState<string>(init.mysteryGiftDate ?? '');
+  const [mysteryGiftDate, setMysteryGiftDate] = useState<string>(
+    needsZeroReset ? '' : (init.mysteryGiftDate ?? '')
+  );
   const clearedKey = 'vexa_cleared_preselected_trees_v1';
   const alreadyCleared = (() => {
     try {
@@ -141,24 +145,39 @@ export const ChristmasProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
   const bannedPair = ['a', 'o', 'u', 'b', 'o', 'o', 'm'].join('');
   const seededContributionIds = new Set(['tc-1', 'tc-2', 'tc-3', 'tc-4', 'tc-5', 'tc-6']);
-  const [treeContributions, setTreeContributions] = useState<TreeContribution[]>(() =>
-    (init.treeContributions ?? INITIAL_TREE_CONTRIBUTIONS).filter(
-      (c) => !seededContributionIds.has(c.id) && !c.artistName.toLowerCase().includes(bannedPair)
-    )
-  );
+  const [treeContributions, setTreeContributions] = useState<TreeContribution[]>(() => {
+    if (needsZeroReset) return [];
+    const source = Array.isArray(init.treeContributions)
+      ? init.treeContributions
+      : INITIAL_TREE_CONTRIBUTIONS;
+    return source.filter(
+      (c) =>
+        c &&
+        !seededContributionIds.has(c.id) &&
+        !(c.artistName || '').toLowerCase().includes(bannedPair)
+    );
+  });
   const [ownedPremiumIds, setOwnedPremiumIds] = useState<string[]>(
-    init.ownedPremiumIds ?? []
+    Array.isArray(init.ownedPremiumIds) ? init.ownedPremiumIds : []
   );
-  const [challengeEntries, setChallengeEntries] = useState<ChallengeTreeEntry[]>(() =>
-    (init.challengeEntries ?? INITIAL_CHALLENGE_ENTRIES).filter(
-      (c) => !c.artistName.toLowerCase().includes(bannedPair) && !c.title.toLowerCase().includes(bannedPair)
-    )
-  );
+  const [challengeEntries, setChallengeEntries] = useState<ChallengeTreeEntry[]>(() => {
+    const source = Array.isArray(init.challengeEntries)
+      ? init.challengeEntries
+      : INITIAL_CHALLENGE_ENTRIES;
+    return source
+      .filter(
+        (c) =>
+          c &&
+          !(c.artistName || '').toLowerCase().includes(bannedPair) &&
+          !(c.title || '').toLowerCase().includes(bannedPair)
+      )
+      .map((c) => (needsZeroReset ? { ...c, votes: 0, votedByMe: false } : c));
+  });
   const [hasSubmittedChallenge, setHasSubmittedChallenge] = useState<boolean>(
-    init.hasSubmittedChallenge ?? false
+    needsZeroReset ? false : (init.hasSubmittedChallenge ?? false)
   );
   const [hasVotedChallenge, setHasVotedChallenge] = useState<boolean>(
-    init.hasVotedChallenge ?? false
+    needsZeroReset ? false : (init.hasVotedChallenge ?? false)
   );
 
   // Sync HTML seasonal skin class
@@ -182,6 +201,7 @@ export const ChristmasProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       challengeEntries,
       hasSubmittedChallenge,
       hasVotedChallenge,
+      christmasZeroedV1: true,
     };
     try {
       localStorage.setItem(CHRISTMAS_STORAGE_KEY, JSON.stringify(payload));
