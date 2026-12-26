@@ -3,7 +3,6 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { type Request, type Response } from 'express';
-import { createServer as createViteServer } from 'vite';
 
 type TransactionStatus =
   | 'Initiated'
@@ -94,8 +93,13 @@ interface PaymentStore {
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STORE_PATH = path.join(DATA_DIR, 'vexa_payments.json');
+const DIST_DIR = path.resolve(process.cwd(), 'dist');
 const PORT = Number(process.env.PORT) || 3000;
-const IS_PROD = process.env.NODE_ENV === 'production';
+const IS_DEV_EXPLICIT =
+  process.env.NODE_ENV === 'development' || process.env.DISABLE_HMR === 'true';
+const IS_PROD =
+  process.env.NODE_ENV === 'production' ||
+  (!IS_DEV_EXPLICIT && fs.existsSync(path.join(DIST_DIR, 'index.html')));
 
 const RAZORPAY_KEY_ID = (process.env.RAZORPAY_KEY_ID || '').trim();
 const RAZORPAY_KEY_SECRET = (process.env.RAZORPAY_KEY_SECRET || '').trim();
@@ -338,7 +342,7 @@ const DEFAULT_CONFIG: PaymentConfigState = {
       note: 'Requires International Payments enabled on the merchant Razorpay account.',
     },
   ],
-  letterRevealDate: '2027-01-02T00:00:00Z',
+  letterRevealDate: '2026-12-31T23:59:59Z',
   updatedAt: new Date().toISOString(),
 };
 
@@ -923,6 +927,7 @@ async function createServer() {
   });
 
   if (!IS_PROD) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
@@ -933,10 +938,9 @@ async function createServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    app.use(express.static(DIST_DIR));
     app.get(/.*/, (_req: Request, res: Response) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+      res.sendFile(path.join(DIST_DIR, 'index.html'));
     });
   }
 
