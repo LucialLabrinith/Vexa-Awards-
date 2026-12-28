@@ -6,7 +6,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { INITIAL_ARTISTS } from '../data/seedData';
+import { INITIAL_ARTISTS } from '../catalog/seedData';
 import {
   AWARD_CATEGORIES,
   COMMUNITY_PACKAGES,
@@ -15,7 +15,7 @@ import {
   INITIAL_MISSIONS,
   INITIAL_NOTIFICATIONS,
   MUSIC_GROUP_NAMES,
-} from '../data/platformData';
+} from '../catalog/platformData';
 import type {
   AdminLogEntry,
   Artist,

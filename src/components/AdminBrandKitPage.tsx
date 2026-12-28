@@ -36,7 +36,7 @@ import {
   fetchAllTreeOrnaments,
   setArtistTreeUnlocked,
 } from '../lib/treeOrnamentsStore';
-import type { TreeOrnamentRecord } from '../data/treeOrnaments';
+import type { TreeOrnamentRecord } from '../catalog/treeOrnaments';
 import { readLocalAccounts, writeLocalAccounts, type LocalRegisteredAccount } from '../utils/localAuth';
 
 type AdminTab = 'artists' | 'season' | 'communities' | 'trees' | 'users' | 'moderation';

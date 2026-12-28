@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useVexa } from '../context/VexaContext';
 import { useChristmas } from '../context/ChristmasContext';
-import { VEXA_MEDIA } from '../data/platformData';
+import { VEXA_MEDIA } from '../catalog/platformData';
 import { getLevelInfo } from '../types/vexa';
 import { FramedVoteButton } from './FramedVoteButton';
 import { VexaMascotAvatar, VEXA_MASCOTS } from './VexaMascots';

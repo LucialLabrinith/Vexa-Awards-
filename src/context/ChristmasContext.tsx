@@ -5,7 +5,7 @@ import {
   INITIAL_TREE_CONTRIBUTIONS,
   type ChallengeTreeEntry,
   type TreeContribution,
-} from '../data/christmasData';
+} from '../catalog/christmasData';
 import { useVexa } from './VexaContext';
 import { saveRemoteTreeDecoration } from '../lib/firebase';
 

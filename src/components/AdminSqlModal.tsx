@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Check, Copy, Database, X } from 'lucide-react';
-import { PROFILES_ADMIN_SQL, TREE_ORNAMENTS_SQL } from '../data/treeOrnaments';
+import { PROFILES_ADMIN_SQL, TREE_ORNAMENTS_SQL } from '../catalog/treeOrnaments';
 
 interface AdminSqlModalProps {
   open: boolean;

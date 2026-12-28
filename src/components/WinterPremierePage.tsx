@@ -35,7 +35,7 @@ import {
   TREE_MILESTONES,
   type ChallengeTreeEntry,
   type TreeContribution,
-} from '../data/christmasData';
+} from '../catalog/christmasData';
 import {
   COUNTRY_FLAGS,
   ENVELOPE_CATALOG,

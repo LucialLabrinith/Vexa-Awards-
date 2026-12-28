@@ -15,7 +15,7 @@ import {
   DAILY_PUZZLES,
   TRIVIA_QUESTIONS,
   VEXA_MEDIA,
-} from '../data/platformData';
+} from '../catalog/platformData';
 import { COUNTRY_FLAGS, getLevelInfo, type CardRarity } from '../types/vexa';
 import { getInitials } from './HoloCrest';
 

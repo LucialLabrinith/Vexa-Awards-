@@ -1,5 +1,5 @@
 import { isSupabaseConfigured, supabase } from './supabase';
-import type { TreeOrnamentRecord } from '../data/treeOrnaments';
+import type { TreeOrnamentRecord } from '../catalog/treeOrnaments';
 
 const LOCAL_STORAGE_KEY = 'vexa_tree_ornaments_v1';
 

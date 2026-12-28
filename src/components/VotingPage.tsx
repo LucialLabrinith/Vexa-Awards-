@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { ShieldCheck, Zap, Clock, CheckCircle2, Share2, Plus, Search } from 'lucide-react';
 import { useVexa } from '../context/VexaContext';
-import { SPECIAL_EVENT } from '../data/platformData';
+import { SPECIAL_EVENT } from '../catalog/platformData';
 import { COUNTRY_FLAGS, type VexaCountry } from '../types/vexa';
 import { NomineeCard } from './NomineeCard';
 import { FramedVoteButton } from './FramedVoteButton';

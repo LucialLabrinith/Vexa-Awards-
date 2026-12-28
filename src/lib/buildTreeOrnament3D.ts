@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { OrnamentTypeId } from '../data/treeOrnaments';
+import type { OrnamentTypeId } from '../catalog/treeOrnaments';
 
 /**
  * Generates a soft radial glow texture for snow particles, light flares, and sparkles.

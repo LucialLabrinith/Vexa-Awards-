@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, ArrowRight, ShieldCheck, KeyRound } from 'lucide-react';
-import { VEXA_MEDIA } from '../data/platformData';
-import { CHRISTMAS_MEDIA } from '../data/christmasData';
+import { VEXA_MEDIA } from '../catalog/platformData';
+import { CHRISTMAS_MEDIA } from '../catalog/christmasData';
 import { useVexa } from '../context/VexaContext';
 import { useChristmas } from '../context/ChristmasContext';
 import { VexaLogo } from './VexaLogo';

@@ -32,7 +32,7 @@ import {
   type OrnamentCatalogItem,
   type OrnamentTypeId,
   type TreeOrnamentRecord,
-} from '../data/treeOrnaments';
+} from '../catalog/treeOrnaments';
 import {
   computeOpenSpiralSlot,
   fetchTreeOrnamentsForArtist,
