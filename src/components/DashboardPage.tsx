@@ -3,7 +3,6 @@ import {
   Award,
   Users,
   Gamepad2,
-  Mail,
   Heart,
   Ticket,
   ArrowRight,

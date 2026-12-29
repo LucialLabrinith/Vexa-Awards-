@@ -612,19 +612,6 @@ export const WinterPremierePage: React.FC = () => {
     return set.size;
   }, [approvedForTree, approvedLettersForTree]);
 
-  const treeCountries = useMemo(() => {
-    const set = new Set<string>();
-    for (const c of approvedForTree) {
-      if (c.isPublic && c.showLocation && c.countryLabel) set.add(c.countryLabel.trim().toLowerCase());
-    }
-    for (const l of approvedLettersForTree) {
-      if (l.privacy === 'named' && l.showLocation && l.countryLabel) {
-        set.add(l.countryLabel.trim().toLowerCase());
-      }
-    }
-    return set.size;
-  }, [approvedForTree, approvedLettersForTree]);
-
   const hangingEnvelopesForTree = useMemo(() => {
     const slots = [
       { x: 34, y: 40 },

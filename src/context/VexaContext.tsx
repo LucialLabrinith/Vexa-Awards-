@@ -74,11 +74,8 @@ import {
   auth,
   ensureFirebaseProfile,
   sendFirebasePasswordReset,
-  signInWithFirebaseEmail,
   signInWithFirebaseGoogle,
   signOutFirebase,
-  signUpWithFirebaseEmail,
-  updateFirebaseProfileFields,
   WELCOME_REWARD_GRANT,
 } from '../lib/firebase';
 import {
@@ -101,7 +98,6 @@ import {
 
 const STATE_KEY = 'vexa_platform_state_v2';
 const LEGACY_VOTES_KEY = 'vexa_votes_v1';
-const LEGACY_HEARTS_KEY = 'vexa_hearts_v1';
 
 interface PersistedPlatformState {
   theme: ThemeMode;

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Award, ArrowLeft, Calendar, ShieldCheck, Ticket } from 'lucide-react';
+import { ArrowLeft, Calendar, ShieldCheck, Ticket } from 'lucide-react';
 import { useVexa } from '../context/VexaContext';
 import type { Artist, AwardCategory } from '../types/vexa';
 import { NomineeCard } from './NomineeCard';
